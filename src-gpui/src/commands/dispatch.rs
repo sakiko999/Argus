@@ -306,6 +306,12 @@ pub fn execute(host: &Host, command: AppCommand) -> Result<AppReply, HostActionE
         AppCommand::SetHistoryOptions { options } => Ok(AppReply::Settings(
             commands::set_history_options(host, options)?,
         )),
+        AppCommand::CleanMemory { mask } => Ok(AppReply::MemoryCleaned(
+            commands::clean_memory(host, mask)?,
+        )),
+        AppCommand::SetMemoryCleanup { patch } => Ok(AppReply::Settings(
+            commands::set_memory_cleanup(host, patch)?,
+        )),
         AppCommand::HistoryMove { dir, move_records } => Ok(AppReply::Settings(
             commands::history_move(host, dir, move_records)?,
         )),

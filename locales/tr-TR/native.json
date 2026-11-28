@@ -51,7 +51,8 @@
     "show": "Argus'u göster",
     "quit": "Çık",
     "update": "{version} sürümüne güncelle…",
-    "tooltip": "CPU %{cpu}  Bellek %{memory}"
+    "tooltip": "CPU %{cpu}  Bellek %{memory}",
+    "cleanMemory": "Clean memory"
   },
   "startup": {
     "managed": "Bu uygulama, bu başlangıç görevinde elle değişiklik yapılmasına izin vermiyor.",

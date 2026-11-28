@@ -371,3 +371,75 @@ pub fn finish_config_import(
         error: TransferError::from(error),
     })
 }
+
+pub fn clean_memory(
+    app: &Host,
+    mask: Option<u32>,
+) -> Result<argus_core::memory_cleanup::MemoryCleanupReport, HostActionError> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use argus_core::actions::ActionError;
+    use argus_service::{Operation, Reply, Routed};
+
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+
+    let effective_mask = mask.unwrap_or_else(|| app.settings().get().memory_cleanup.manual_mask());
+    argus_core::memory_cleanup::validate_mask(effective_mask)?;
+
+    if RUNNING.swap(true, Ordering::AcqRel) {
+        return Err(ActionError::Refused.into());
+    }
+    struct Guard;
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            RUNNING.store(false, Ordering::Release);
+        }
+    }
+    let _guard = Guard;
+
+    let result = if app.app().elevated {
+        argus_core::memory_cleanup::clean(effective_mask).map_err(HostActionError::from)
+    } else {
+        let routed = argus_service::route_with_timeout(
+            Operation::CleanMemory {
+                mask: effective_mask,
+            },
+            Duration::from_secs(20),
+        )
+        .map_err(|issue| HostActionError::Message(crate::errors::format_service_issue(&issue)))?;
+        match routed {
+            Routed::Absent => Err(ActionError::AccessDenied.into()),
+            Routed::Outdated => Err(ActionError::UnexpectedReply.into()),
+            Routed::Replied(reply) => match *reply {
+                Reply::MemoryCleaned(report) => Ok(report),
+                Reply::Error(err) => Err(err.into()),
+                _ => Err(ActionError::UnexpectedReply.into()),
+            },
+        }
+    };
+
+    if result.is_ok() {
+        let sampler = &app.app().sampler;
+        sampler.send(argus_app::sampler::Control::MemoryCleanupCompleted);
+        sampler.send(argus_app::sampler::Control::Refresh);
+    }
+    result
+}
+
+pub fn set_memory_cleanup(
+    app: &Host,
+    patch: argus_app::settings::MemoryCleanupPatch,
+) -> Result<SettingsView, String> {
+    if !patch.valid() {
+        return Err(argus_core::tr!("app.invalidRequest"));
+    }
+    let saved = app
+        .settings()
+        .update(|s| patch.apply(&mut s.memory_cleanup))
+        .map_err(|e| e.to_string())?;
+    app.app()
+        .sampler
+        .send(argus_app::sampler::Control::SetMemoryCleanup(
+            saved.memory_cleanup.clone(),
+        ));
+    Ok(settings_view(app))
+}

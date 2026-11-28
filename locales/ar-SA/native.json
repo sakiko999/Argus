@@ -55,7 +55,8 @@
     "show": "إظهار Argus",
     "quit": "خروج",
     "update": "التحديث إلى {version}…",
-    "tooltip": "CPU {cpu}%  الذاكرة {memory}%"
+    "tooltip": "CPU {cpu}%  الذاكرة {memory}%",
+    "cleanMemory": "Clean memory"
   },
   "startup": {
     "managed": "لا يسمح هذا التطبيق بإجراء تغييرات يدوية على مهمة بدء التشغيل هذه.",

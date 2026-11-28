@@ -730,6 +730,12 @@ pub enum AppCommand {
     SetHistoryOptions {
         options: HistoryOptionsPatch,
     },
+    CleanMemory {
+        mask: Option<u32>,
+    },
+    SetMemoryCleanup {
+        patch: argus_app::settings::MemoryCleanupPatch,
+    },
     HistoryMove {
         dir: String,
         move_records: bool,
@@ -940,6 +946,7 @@ pub enum AppReply {
     SensorDriverForeign(String),
     ImportedConfig(Box<ImportedConfig>),
     SettingsBackup(Box<Settings>),
+    MemoryCleaned(argus_core::memory_cleanup::MemoryCleanupReport),
 }
 
 impl AppReply {
@@ -990,6 +997,9 @@ impl AppReply {
             Self::ImportedConfig(v) => json!({ "appVersion": v.app_version }),
             Self::SettingsBackup(v) => {
                 serde_json::to_value(*v).expect("serializable settings backup")
+            }
+            Self::MemoryCleaned(v) => {
+                serde_json::to_value(v).expect("serializable memory cleanup report")
             }
             Self::Batch(v) => json!({
                 "kind": v.kind,
@@ -1057,6 +1067,7 @@ impl AppReply {
             | "set_rules"
             | "set_history_enabled"
             | "set_history_options"
+            | "set_memory_cleanup"
             | "history_move"
             | "history_reset_dir"
             | "set_kernel_sensors"
@@ -1073,6 +1084,9 @@ impl AppReply {
                 .map_err(|_| decode_err()),
             "ai_access_status" => serde_json::from_value(value)
                 .map(Self::AiAccessStatus)
+                .map_err(|_| decode_err()),
+            "clean_memory" => serde_json::from_value(value)
+                .map(Self::MemoryCleaned)
                 .map_err(|_| decode_err()),
             "task_manager_status" | "manage_task_manager" => serde_json::from_value(value)
                 .map(Self::TaskManagerStatus)
@@ -1197,6 +1211,8 @@ impl AppCommand {
             Self::WatchPoints { .. } => "watch_points",
             Self::SetHistoryEnabled { .. } => "set_history_enabled",
             Self::SetHistoryOptions { .. } => "set_history_options",
+            Self::CleanMemory { .. } => "clean_memory",
+            Self::SetMemoryCleanup { .. } => "set_memory_cleanup",
             Self::HistoryMove { .. } => "history_move",
             Self::HistoryResetDir { .. } => "history_reset_dir",
             Self::HistoryOpenDir => "history_open_dir",
@@ -1306,6 +1322,7 @@ pub enum UiCommand {
     SetTray(TrayPatch),
     SetDesktopMonitor(DesktopMonitorPatch),
     SetTaskbarMonitor(TaskbarMonitorPatch),
+    SetMemoryCleanup(argus_app::settings::MemoryCleanupPatch),
 }
 
 impl UiCommand {
@@ -1402,6 +1419,9 @@ impl UiCommand {
             }
             Self::SetTaskbarMonitor(patch) => {
                 (AppCommand::SetTaskbarMonitor(patch), RequestMeta::default())
+            }
+            Self::SetMemoryCleanup(patch) => {
+                (AppCommand::SetMemoryCleanup { patch }, RequestMeta::default())
             }
         }
     }

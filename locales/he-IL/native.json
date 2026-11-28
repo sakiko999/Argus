@@ -52,7 +52,8 @@
     "show": "הצג את Argus",
     "quit": "יציאה",
     "update": "עדכן לגרסה {version}…",
-    "tooltip": "CPU {cpu}%  זיכרון {memory}%"
+    "tooltip": "CPU {cpu}%  זיכרון {memory}%",
+    "cleanMemory": "Clean memory"
   },
   "startup": {
     "managed": "אפליקציה זו אינה מאפשרת שינויים ידניים במשימת אתחול זו.",

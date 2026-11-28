@@ -53,7 +53,8 @@
     "show": "Показати Argus",
     "quit": "Вийти",
     "update": "Оновити до {version}…",
-    "tooltip": "CPU {cpu}%  Пам’ять {memory}%"
+    "tooltip": "CPU {cpu}%  Пам’ять {memory}%",
+    "cleanMemory": "Clean memory"
   },
   "startup": {
     "managed": "Ця програма не дозволяє вручну змінювати це завдання автозапуску.",

@@ -9,7 +9,8 @@
     "ai": "AI アクセス",
     "rules": "ルール",
     "update": "アップデート",
-    "transfer": "インポートとエクスポート"
+    "transfer": "インポートとエクスポート",
+    "memoryCleanup": "メモリ解放"
   },
   "toggle": {
     "on": "オン",
@@ -767,5 +768,58 @@
   },
   "confirmEnd": {
     "title": "タスクの終了前に確認する"
+  },
+  "memoryCleanup": {
+    "title": "メモリ解放",
+    "desc": "手動または条件に応じてシステムメモリを整理します。既定ではオフ。管理者権限または特権サービスが必要です。",
+    "status": {
+      "ready": "利用可能",
+      "needsPrivilege": "特権サービスが必要"
+    },
+    "goToPrivilege": "設定 → 権限へ移動",
+    "openSettings": "メモリ解放設定を開く",
+    "cooldownNote": "自動解放には {minutes} 分間のクールダウンが適用されます。複数条件が同時に一致しても 1 回のみ実行されます。",
+    "interval": {
+      "title": "一定間隔で自動解放",
+      "desc": "定期的にメモリを整理します。使用率しきい値とは独立して併用できます。",
+      "off": "オフ",
+      "m30": "30 分ごと",
+      "h1": "1 時間ごと",
+      "h3": "3 時間ごと"
+    },
+    "threshold": {
+      "title": "メモリ使用率で自動解放",
+      "desc": "使用率が設定値以上になったときに自動実行します（既定推奨 90%）。",
+      "off": "オフ",
+      "current": "現在の使用率：{percent}（利用可能 {available}）"
+    },
+    "defer": {
+      "title": "フルスクリーンやロック時は延期",
+      "desc": "フルスクリーンアプリ、ゲーム、動画再生、ドラッグ操作、画面ロック中は自動解放を延期します。"
+    },
+    "scope": {
+      "title": "解放範囲",
+      "desc": "実行する項目を選択します。自動解放は既定でファイルキャッシュに触れません。",
+      "workingSets": {
+        "title": "プロセス ワーキングセット",
+        "desc": "非アクティブなページをワーキングセットから解放します（MemoryEmptyWorkingSets）。"
+      },
+      "standbyList": {
+        "title": "スタンバイ ページリスト",
+        "desc": "再利用可能なファイルキャッシュを破棄します（MemoryPurgeStandbyList）。"
+      },
+      "modifiedList": {
+        "title": "変更済みページリスト",
+        "desc": "ダーティページをディスクへ書き出します（MemoryFlushModifiedList）。"
+      },
+      "systemFileCache": {
+        "title": "システム ファイルキャッシュ",
+        "desc": "SystemFileCacheInformationEx でファイルキャッシュを縮小します。"
+      },
+      "autoCleanFileCache": {
+        "title": "自動解放にもスタンバイ・変更済みリストを含める",
+        "desc": "オフ（既定）の場合、自動解放はスタンバイと変更済みリストをスキップして体感の引っかかりを抑えます。"
+      }
+    }
   }
 }

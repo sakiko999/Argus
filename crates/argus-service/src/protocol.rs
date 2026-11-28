@@ -89,6 +89,10 @@ pub enum Operation {
         remote_address: String,
         remote_port: u16,
     },
+    /// System-wide memory cleanup; bitmask validated against `memory_cleanup::MASK_ALL`.
+    CleanMemory {
+        mask: u32,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -119,6 +123,7 @@ pub enum Reply {
     Memory(Option<argus_core::hardware::MemorySensors>),
     Handles(argus_core::handles::HandleReport),
     Priority(Priority),
+    MemoryCleaned(argus_core::memory_cleanup::MemoryCleanupReport),
     Error(ActionError),
     ProtocolMismatch {
         protocol: u32,
@@ -126,7 +131,7 @@ pub enum Reply {
 }
 
 /// Typed binding between a wire `Operation` and the `Reply` variant expected
-/// from the service (`PROTOCOL = 14`).
+/// from the service (`PROTOCOL = 15`).
 pub trait RpcOperation {
     type Output;
     fn into_operation(self) -> Operation;
@@ -311,6 +316,7 @@ impl Operation {
                     return Err(ActionError::Refused);
                 }
             }
+            Self::CleanMemory { mask } => argus_core::memory_cleanup::validate_mask(*mask)?,
             Self::Ping
             | Self::NetworkSnapshot
             | Self::SensorSnapshot {}

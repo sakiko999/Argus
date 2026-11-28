@@ -31,6 +31,7 @@ pub mod i18n;
 pub mod identity;
 pub mod inspector;
 pub mod leaks;
+pub mod memory_cleanup;
 pub mod meta;
 pub mod monitors;
 #[cfg(windows)]

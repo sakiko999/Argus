@@ -9,7 +9,8 @@
     "ai": "KI-Zugriff",
     "rules": "Regeln",
     "update": "Updates",
-    "transfer": "Import und Export"
+    "transfer": "Import und Export",
+    "memoryCleanup": "Speicherbereinigung"
   },
   "toggle": {
     "on": "Ein",
@@ -787,5 +788,58 @@
   },
   "confirmEnd": {
     "title": "Vor dem Beenden eines Tasks bestätigen"
+  },
+  "memoryCleanup": {
+    "title": "Speicherbereinigung",
+    "desc": "Systemspeicher manuell oder automatisch freigeben. Standardmäßig aus; erfordert Administratorrechte oder den privilegierten Dienst.",
+    "status": {
+      "ready": "Bereit",
+      "needsPrivilege": "Privilegierter Dienst erforderlich"
+    },
+    "goToPrivilege": "Zu Einstellungen → Berechtigungen",
+    "openSettings": "Speicherbereinigung öffnen",
+    "cooldownNote": "Automatische Bereinigungen haben eine Abklingzeit von {minutes} Minuten.",
+    "interval": {
+      "title": "Nach Zeitplan bereinigen",
+      "desc": "Speicher regelmäßig freigeben. Unabhängig vom Auslastungsschwellenwert.",
+      "off": "Aus",
+      "m30": "Alle 30 Min.",
+      "h1": "Jede Stunde",
+      "h3": "Alle 3 Std."
+    },
+    "threshold": {
+      "title": "Bei hoher Speicherauslastung bereinigen",
+      "desc": "Automatisch auslösen, wenn der belegte Speicher den Schwellenwert erreicht (90 % empfohlen).",
+      "off": "Aus",
+      "current": "Aktuelle Belegung: {percent} ({available} verfügbar)"
+    },
+    "defer": {
+      "title": "Bei Aktivität oder Sperrbildschirm verzögern",
+      "desc": "Automatische Bereinigung bei Vollbild-Apps, Spielen, Ziehen oder Sperrbildschirm verzögern."
+    },
+    "scope": {
+      "title": "Bereinigungsbereich",
+      "desc": "Auswählen, welche Speicherlisten geleert werden. Die automatische Bereinigung lässt Dateicaches standardmäßig unangetastet.",
+      "workingSets": {
+        "title": "Prozess-Arbeitssätze",
+        "desc": "Inaktive Seiten aus Arbeitssätzen entfernen (MemoryEmptyWorkingSets)."
+      },
+      "standbyList": {
+        "title": "Standby-Seitenliste",
+        "desc": "Wiederverwendbaren Dateicache verwerfen (MemoryPurgeStandbyList)."
+      },
+      "modifiedList": {
+        "title": "Geänderte Seitenliste",
+        "desc": "Geänderte Seiten auf die Festplatte schreiben (MemoryFlushModifiedList)."
+      },
+      "systemFileCache": {
+        "title": "Systemdateicache",
+        "desc": "Systemdateicache über SystemFileCacheInformationEx verkleinern."
+      },
+      "autoCleanFileCache": {
+        "title": "Standby- & geänderte Listen automatisch einbeziehen",
+        "desc": "Standardmäßig aus, damit die automatische Bereinigung den Dateicache nicht antastet."
+      }
+    }
   }
 }

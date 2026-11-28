@@ -9,7 +9,8 @@
     "ai": "Accès IA",
     "rules": "Règles",
     "update": "Mises à jour",
-    "transfer": "Importation et exportation"
+    "transfer": "Importation et exportation",
+    "memoryCleanup": "Nettoyage mémoire"
   },
   "toggle": {
     "on": "Activé",
@@ -795,5 +796,58 @@
   },
   "confirmEnd": {
     "title": "Confirmer avant de mettre fin à une tâche"
+  },
+  "memoryCleanup": {
+    "title": "Nettoyage de la mémoire",
+    "desc": "Libère la mémoire récupérable manuellement ou automatiquement. Désactivé par défaut ; nécessite une élévation ou le service privilégié.",
+    "status": {
+      "ready": "Prêt",
+      "needsPrivilege": "Service privilégié requis"
+    },
+    "goToPrivilege": "Aller à Paramètres → Autorisations",
+    "openSettings": "Ouvrir le nettoyage mémoire",
+    "cooldownNote": "Un délai de refroidissement de {minutes} minutes limite les nettoyages automatiques.",
+    "interval": {
+      "title": "Nettoyer à intervalle régulier",
+      "desc": "Nettoyage périodique, indépendant du seuil d’utilisation.",
+      "off": "Désactivé",
+      "m30": "Toutes les 30 min",
+      "h1": "Toutes les heures",
+      "h3": "Toutes les 3 heures"
+    },
+    "threshold": {
+      "title": "Nettoyer au-delà d’un seuil",
+      "desc": "Déclenche automatiquement lorsque la mémoire utilisée atteint le seuil choisi (90 % recommandé).",
+      "off": "Désactivé",
+      "current": "Utilisation actuelle : {percent} ({available} disponibles)"
+    },
+    "defer": {
+      "title": "Reporter si occupé ou verrouillé",
+      "desc": "Reporte le nettoyage automatique en plein écran, en jeu, lors d’un glisser-déposer ou écran verrouillé."
+    },
+    "scope": {
+      "title": "Éléments à nettoyer",
+      "desc": "Choisissez les listes à nettoyer. Le nettoyage automatique ne touche pas au cache de fichiers par défaut.",
+      "workingSets": {
+        "title": "Jeux de travail des processus",
+        "desc": "Retire les pages inactives des jeux de travail (MemoryEmptyWorkingSets)."
+      },
+      "standbyList": {
+        "title": "Liste des pages en veille",
+        "desc": "Vide le cache de fichiers réutilisable (MemoryPurgeStandbyList)."
+      },
+      "modifiedList": {
+        "title": "Liste des pages modifiées",
+        "desc": "Écrit les pages modifiées sur le disque (MemoryFlushModifiedList)."
+      },
+      "systemFileCache": {
+        "title": "Cache de fichiers système",
+        "desc": "Réduit le cache de fichiers système via SystemFileCacheInformationEx."
+      },
+      "autoCleanFileCache": {
+        "title": "Inclure veille et modifiées en nettoyage auto",
+        "desc": "Désactivé par défaut afin que le nettoyage automatique ne vide pas le cache de fichiers."
+      }
+    }
   }
 }

@@ -34,7 +34,7 @@ mod util;
 mod verified;
 
 pub use admin::AdminError;
-pub use background::{NetworkClient, RuleRunner};
+pub use background::{MemoryCleanupRunner, NetworkClient, RuleRunner};
 pub use diagnostics::ServiceDiagnostics;
 pub use disk::DiskClient;
 pub use driver::{DriverError, ForeignDriverReason};
@@ -70,7 +70,7 @@ const REMOVE_ARG: &str = "--argus-service-remove";
 /// installed service in the same elevation.
 const REFRESH_ARG: &str = "--argus-service-refresh";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const PROTOCOL: u32 = 14;
+const PROTOCOL: u32 = 15;
 
 /// Handle service/helper modes before starting the native UI, its singleton or sampler.
 pub fn run_mode() -> Option<i32> {
@@ -297,6 +297,21 @@ pub enum Routed {
 pub fn route(operation: Operation) -> Result<Routed, ServiceIssue> {
     let install_dir = install::directory().ok();
     match service().request(PIPE_NAME, operation, pipe::REQUEST_TIMEOUT) {
+        Ok(None) => Ok(Routed::Absent),
+        Ok(Some(reply)) => Ok(Routed::Replied(Box::new(reply))),
+        Err(util::INCOMPATIBLE) => Ok(Routed::Outdated),
+        Err(code) => Err(util::issue(code, install_dir.as_deref())),
+    }
+}
+
+/// Like `route`, with a custom IPC timeout for operations that may flush dirty
+/// pages or trim system caches.
+pub fn route_with_timeout(
+    operation: Operation,
+    timeout: std::time::Duration,
+) -> Result<Routed, ServiceIssue> {
+    let install_dir = install::directory().ok();
+    match service().request(PIPE_NAME, operation, timeout) {
         Ok(None) => Ok(Routed::Absent),
         Ok(Some(reply)) => Ok(Routed::Replied(Box::new(reply))),
         Err(util::INCOMPATIBLE) => Ok(Routed::Outdated),
