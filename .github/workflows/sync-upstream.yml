@@ -48,7 +48,7 @@ jobs:
           git fetch origin main --tags --force
 
           # Latest stable upstream SemVer tag (vX.Y.Z, excluding prereleases with '-')
-          UPSTREAM_REF=$(git for-each-ref --sort=-v:refname --format='%(refname)' 'refs/upstream-tags/v[0-9]*.[0-9]*.[0-9]*' | grep -v '-' | head -n 1)
+          UPSTREAM_REF=$(git for-each-ref --sort=-v:refname --format='%(refname)' 'refs/upstream-tags/v[0-9]*.[0-9]*.[0-9]*' | awk 'index($0, "-") == 0 { print; exit }')
           if [ -z "$UPSTREAM_REF" ]; then
             echo "No upstream release tag found."
             exit 0
