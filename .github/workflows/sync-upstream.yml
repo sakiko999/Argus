@@ -43,16 +43,18 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git remote add upstream https://github.com/Ray-lea/Argus.git
-          git fetch upstream --tags
-          git fetch origin main --tags
+          # Fetch upstream tags into a separate namespace so they never clobber our fork's own tags
+          git fetch upstream --no-tags "+refs/tags/*:refs/upstream-tags/*"
+          git fetch origin main --tags --force
 
           # Latest stable upstream SemVer tag (vX.Y.Z, excluding prereleases with '-')
-          UPSTREAM_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -v '-' | head -n 1)
-          if [ -z "$UPSTREAM_TAG" ]; then
+          UPSTREAM_REF=$(git for-each-ref --sort=-v:refname --format='%(refname)' 'refs/upstream-tags/v[0-9]*.[0-9]*.[0-9]*' | grep -v '-' | head -n 1)
+          if [ -z "$UPSTREAM_REF" ]; then
             echo "No upstream release tag found."
             exit 0
           fi
-          UPSTREAM_COMMIT=$(git rev-list -n 1 "$UPSTREAM_TAG")
+          UPSTREAM_TAG="${UPSTREAM_REF#refs/upstream-tags/}"
+          UPSTREAM_COMMIT=$(git rev-list -n 1 "$UPSTREAM_REF")
           echo "Latest upstream tag: $UPSTREAM_TAG ($UPSTREAM_COMMIT)"
 
           if git merge-base --is-ancestor "$UPSTREAM_COMMIT" origin/main; then
