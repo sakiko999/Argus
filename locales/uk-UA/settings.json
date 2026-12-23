@@ -4,6 +4,7 @@
     "startup": "Запуск і область сповіщень",
     "hotkey": "Сполучення клавіш",
     "privilege": "Дозволи",
+    "memoryCleanup": "Memory cleanup",
     "motion": "Анімація",
     "data": "Дані та історія",
     "ai": "Доступ ШІ",

@@ -339,7 +339,19 @@
     "enableSensors": "Ative os sensores do kernel para ler as temporizações e temperaturas disponíveis.",
     "updateService": "Atualize o serviço privilegiado para ler os sensores de memória.",
     "noTiming": "Nenhuma temporização válida.",
-    "noTemperature": "Nenhum sensor de temperatura da memória acessível."
+    "noTemperature": "Nenhum sensor de temperatura da memória acessível.",
+    "clean": "Clean memory",
+    "cleaning": "Cleaning…",
+    "cleanupRequiresService": "Privileged service required",
+    "cleanupNoScope": "No memory cleanup scope is selected. Choose at least one item in Settings.",
+    "cleanConfirmTitle": "Clean system memory",
+    "cleanConfirmBody": "Clean the selected memory targets: {items}.\n\nTrimming working sets or caches may cause brief page faults or disk reads. Continue?",
+    "cleanDone": "Memory cleaned: available {before} → {after} ({freed} freed)",
+    "cleanPartial": "Memory partially cleaned: available {before} → {after} ({freed} freed); skipped: {failed}",
+    "cleanPrivilegeMissing": "Insufficient privilege (SeProfileSingleProcessPrivilege missing). Install or update the privileged service.",
+    "cleanTimedOut": "Memory cleanup timed out; some work may still be finishing in the background.",
+    "cleanServiceOutdated": "The privileged service is outdated and does not support memory cleanup. Update it in Settings → Permissions.",
+    "cleanFailed": "Memory cleanup failed: {error}"
   },
   "disk": {
     "title": "Disco {index}",

@@ -174,8 +174,71 @@ pub fn execute(operation: Operation, context: &Context, client_pid: u32) -> Repl
             remote_address,
             remote_port,
         } => connections::close_tcp(&local_address, local_port, &remote_address, remote_port),
+        Operation::CleanMemory { mask } => {
+            return execute_clean_memory(mask);
+        }
     };
     result.map_or_else(Reply::Error, |_| Reply::Done)
+}
+
+/// Serializes system-wide memory cleanup, enforces a minimum interval between
+/// requests, and bounds execution with a timeout so a slow flush cannot wedge
+/// the service pipe.
+fn execute_clean_memory(mask: u32) -> Reply {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, mpsc};
+    use std::time::{Duration, Instant};
+
+    const MIN_INTERVAL: Duration = Duration::from_secs(3);
+    const TIMEOUT: Duration = Duration::from_secs(15);
+
+    static STATE: Mutex<Option<Instant>> = Mutex::new(None);
+    // Held by the worker, so a call that outlives the timeout still blocks the next one.
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    let Ok(mut last) = STATE.try_lock() else {
+        return Reply::Error(ActionError::Refused);
+    };
+    if last.is_some_and(|t| t.elapsed() < MIN_INTERVAL) {
+        return Reply::Error(ActionError::Refused);
+    }
+    if RUNNING.swap(true, Ordering::AcqRel) {
+        return Reply::Error(ActionError::Refused);
+    }
+
+    let (tx, rx) = mpsc::channel();
+    if let Err(err) = std::thread::Builder::new()
+        .name("argus-memory-cleanup".into())
+        .spawn(move || {
+            let result = argus_core::memory_cleanup::clean(mask);
+            RUNNING.store(false, Ordering::Release);
+            let _ = tx.send(result);
+        })
+    {
+        RUNNING.store(false, Ordering::Release);
+        let code = err.raw_os_error().unwrap_or(0) as u32;
+        return Reply::Error(ActionError::Os { code });
+    }
+
+    match rx.recv_timeout(TIMEOUT) {
+        Ok(Ok(report)) => {
+            *last = Some(Instant::now());
+            Reply::MemoryCleaned(report)
+        }
+        Ok(Err(err)) => Reply::Error(err),
+        Err(_) => {
+            *last = Some(Instant::now());
+            let avail = argus_core::memory_cleanup::available_memory_bytes();
+            Reply::MemoryCleaned(argus_core::memory_cleanup::MemoryCleanupReport {
+                mask,
+                available_before: avail,
+                available_after: avail,
+                freed_bytes: 0,
+                privilege_not_held: false,
+                timed_out: true,
+                items: Vec::new(),
+            })
+        }
+    }
 }
 
 #[cfg(test)]

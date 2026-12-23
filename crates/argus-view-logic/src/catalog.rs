@@ -18,6 +18,7 @@ pub fn register() {
                     "fileLock",
                     "format",
                     "history",
+                    "memoryCleanup",
                     "onboarding",
                     "performance",
                     "processes",

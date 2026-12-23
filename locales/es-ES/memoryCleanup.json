@@ -1,0 +1,53 @@
+{
+  "title": "Limpieza de memoria",
+  "desc": "Recupera memoria del sistema manualmente o automáticamente. Desactivado por defecto; requiere elevación o servicio privilegiado.",
+  "status": {
+    "ready": "Listo",
+    "needsPrivilege": "Requiere servicio privilegiado"
+  },
+  "goToPrivilege": "Ir a Configuración → Permisos",
+  "openSettings": "Abrir limpieza de memoria",
+  "cooldownNote": "La limpieza automática respeta un enfriamiento de {minutes} minutos entre ejecuciones.",
+  "interval": {
+    "title": "Limpiar por intervalo",
+    "desc": "Ejecuta limpieza periódicamente. Independiente del umbral de uso.",
+    "off": "Desactivado",
+    "m30": "Cada 30 min",
+    "h1": "Cada 1 hora",
+    "h3": "Cada 3 horas"
+  },
+  "threshold": {
+    "title": "Limpiar al superar uso de memoria",
+    "desc": "Activa la limpieza automática cuando la memoria usada alcance el porcentaje indicado (90 % recomendado).",
+    "off": "Desactivado",
+    "current": "Uso actual: {percent} ({available} disponible)"
+  },
+  "defer": {
+    "title": "Posponer si está ocupado o bloqueado",
+    "desc": "Pospone la limpieza automática durante aplicaciones en pantalla completa, juegos, arrastre o pantalla bloqueada."
+  },
+  "scope": {
+    "title": "Alcance de limpieza",
+    "desc": "Seleccione qué listas limpiar. La limpieza automática no toca la caché de archivos por defecto.",
+    "workingSets": {
+      "title": "Conjuntos de trabajo",
+      "desc": "Recorta páginas inactivas de procesos (MemoryEmptyWorkingSets)."
+    },
+    "standbyList": {
+      "title": "Lista de páginas en espera",
+      "desc": "Descarta caché de archivos reutilizable (MemoryPurgeStandbyList)."
+    },
+    "modifiedList": {
+      "title": "Lista de páginas modificadas",
+      "desc": "Escribe páginas sucias en disco primero (MemoryFlushModifiedList)."
+    },
+    "systemFileCache": {
+      "title": "Caché de archivos del sistema",
+      "desc": "Recorta la caché de archivos del sistema mediante SystemFileCacheInformationEx."
+    },
+    "autoCleanFileCache": {
+      "title": "Incluir listas en espera y modificadas en limpieza automática",
+      "desc": "Desactivado por defecto para que la limpieza automática no toque la caché de archivos."
+    }
+  }
+}

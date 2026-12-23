@@ -4,6 +4,7 @@
     "startup": "시작 및 시스템 트레이",
     "hotkey": "바로 가기 키",
     "privilege": "권한",
+    "memoryCleanup": "Memory cleanup",
     "motion": "애니메이션",
     "data": "데이터 및 기록",
     "ai": "AI 액세스",

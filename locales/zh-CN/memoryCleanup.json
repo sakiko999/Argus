@@ -1,0 +1,53 @@
+{
+  "title": "内存清理",
+  "desc": "手动或按条件整理整机可回收内存。默认关闭；需要以管理员身份运行或启用特权服务。",
+  "status": {
+    "ready": "可用",
+    "needsPrivilege": "需要安装特权服务"
+  },
+  "goToPrivilege": "前往设置 → 权限",
+  "openSettings": "打开内存清理设置",
+  "cooldownNote": "自动清理受 {minutes} 分钟冷却期约束，避免密集触发；多个条件同时命中时只执行一次。",
+  "interval": {
+    "title": "按时间间隔自动清理",
+    "desc": "定时整理整机内存，与占用阈值条件相互独立，可同时开启。",
+    "off": "关闭",
+    "m30": "每 30 分钟",
+    "h1": "每 1 小时",
+    "h3": "每 3 小时"
+  },
+  "threshold": {
+    "title": "按内存占用自动清理",
+    "desc": "当已用内存比例达到或高于设定阈值时自动触发（默认推荐 90%）。",
+    "off": "关闭",
+    "current": "当前已用：{percent}（可用 {available}）"
+  },
+  "defer": {
+    "title": "前台忙碌或锁屏时延后",
+    "desc": "检测到全屏应用、正在运行的游戏、全屏视频、鼠标拖拽或锁屏时延后自动清理，等条件解除后再执行。"
+  },
+  "scope": {
+    "title": "清理范围",
+    "desc": "选择手动清理与自动清理要执行的项目。自动清理默认不动文件缓存。",
+    "workingSets": {
+      "title": "各进程工作集",
+      "desc": "将不活跃页面移出进程工作集（MemoryEmptyWorkingSets），之后访问时按需换回，可能带来短时缺页。"
+    },
+    "standbyList": {
+      "title": "待机页面列表",
+      "desc": "丢弃仍可复用的文件缓存（MemoryPurgeStandbyList），之后再次读取文件需重新从磁盘加载。"
+    },
+    "modifiedList": {
+      "title": "已修改页面列表",
+      "desc": "先将脏页写回磁盘（MemoryFlushModifiedList），磁盘繁忙时开销较明显。"
+    },
+    "systemFileCache": {
+      "title": "系统文件缓存",
+      "desc": "通过 SystemFileCacheInformationEx 修剪系统文件缓存工作集。"
+    },
+    "autoCleanFileCache": {
+      "title": "自动清理也包含待机与已修改列表",
+      "desc": "关闭时（默认）自动清理不动文件缓存，跳过待机与已修改页面列表以减少日常卡顿。"
+    }
+  }
+}

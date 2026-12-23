@@ -66,6 +66,37 @@ impl Desktop {
         let page = self.hardware_page("memoryPage");
         let compact =
             self.detail_width(window) < f32::from(theme::font_dimension("pageTitleSize")) * 10.;
+        use crate::frontend::widgets::{ButtonExt, Tone};
+        let cleanup_busy = self.memory_cleanup_busy();
+        let privileged = self.privileged();
+        let clean_button = if !privileged {
+            self.btn(
+                "memory-clean-needs-privilege",
+                label("performance.memory.cleanupRequiresService"),
+                Some("ShieldIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.locate_setting("privilege", "privilegedService", window, cx);
+            }))
+            .into_any_element()
+        } else {
+            self.btn(
+                "memory-clean",
+                if cleanup_busy {
+                    label("performance.memory.cleaning")
+                } else {
+                    label("performance.memory.clean")
+                },
+                Some("MemoryIcon"),
+                Tone::Plain,
+            )
+            .inert(cleanup_busy)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.trigger_memory_cleanup(window, cx);
+            }))
+            .into_any_element()
+        };
         let head = self.perf_head(
             label(if compact {
                 "components.metric.memory.short"
@@ -73,7 +104,15 @@ impl Desktop {
                 "common.resource.memory"
             }),
             Some(model),
-            Some(self.hardware_tabs("memoryPage", page, cx)),
+            Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(clean_button)
+                    .child(self.hardware_tabs("memoryPage", page, cx))
+                    .into_any_element(),
+            ),
         );
         if page == DevicePage::Details {
             return vec![head, self.memory_details(memory, window, cx)];

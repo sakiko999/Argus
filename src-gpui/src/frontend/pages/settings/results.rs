@@ -224,6 +224,11 @@ impl Desktop {
                     cx,
                 );
             }
+            "clean_memory" => {
+                if let AppReply::MemoryCleaned(report) = reply {
+                    self.memory_cleanup_completed(report);
+                }
+            }
             "finish_config_import" => {
                 self.overlay.busy.remove("configTransfer");
                 self.overlay.import_prefs_backup = None;
@@ -264,6 +269,9 @@ impl Desktop {
         // As the card shows it, with the guide's section on resolving it.
         let failure = || CardError::new(message.to_owned(), error.help());
         match command {
+            "clean_memory" => {
+                self.memory_cleanup_failed(error, message);
+            }
             "manage_privileged_service" => {
                 self.overlay.busy.remove("privilege");
                 self.note_service_action_end();

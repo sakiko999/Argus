@@ -51,6 +51,8 @@ pub use settings::{
     set_rules, set_taskbar_monitor, set_theme, set_thresholds, set_tray, set_update_notify,
     set_whats_new, suspend_hotkey,
 };
+// Fork-only, kept separate so upstream can rewrap the list above.
+pub use settings::{clean_memory, set_memory_cleanup};
 pub use updates::{
     check_update, install_update, open_channel, open_community, open_download_page, open_help,
     open_homepage, open_latest_release, open_project_page, open_release_page, open_repository,

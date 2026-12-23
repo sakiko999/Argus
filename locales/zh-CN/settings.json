@@ -4,6 +4,7 @@
     "startup": "启动与后台",
     "hotkey": "快捷键",
     "privilege": "权限",
+    "memoryCleanup": "内存清理",
     "motion": "动画",
     "data": "数据与历史",
     "ai": "AI 访问",

@@ -1,0 +1,53 @@
+{
+  "title": "記憶體清理",
+  "desc": "手動或依條件整理整機可回收記憶體。預設關閉；需要以系統管理員身分執行或啟用特權服務。",
+  "status": {
+    "ready": "可用",
+    "needsPrivilege": "需要安裝特權服務"
+  },
+  "goToPrivilege": "前往設定 → 權限",
+  "openSettings": "開啟記憶體清理設定",
+  "cooldownNote": "自動清理受 {minutes} 分鐘冷卻期約束，避免密集觸發；多個條件同時符合時只執行一次。",
+  "interval": {
+    "title": "依時間間隔自動清理",
+    "desc": "定時整理整機記憶體，與使用率閾值條件彼此獨立，可同時開啟。",
+    "off": "關閉",
+    "m30": "每 30 分鐘",
+    "h1": "每 1 小時",
+    "h3": "每 3 小時"
+  },
+  "threshold": {
+    "title": "依記憶體使用率自動清理",
+    "desc": "當已用記憶體比例達到或高於設定閾值時自動觸發（預設建議 90%）。",
+    "off": "關閉",
+    "current": "目前使用：{percent}（可用 {available}）"
+  },
+  "defer": {
+    "title": "前景忙碌或鎖定畫面時延後",
+    "desc": "偵測到全螢幕應用程式、執行中的遊戲、全螢幕影片、滑鼠拖曳或鎖定畫面時延後自動清理，待條件解除後再執行。"
+  },
+  "scope": {
+    "title": "清理範圍",
+    "desc": "選擇手動與自動清理要執行的項目。自動清理預設不動檔案快取。",
+    "workingSets": {
+      "title": "各程序工作集",
+      "desc": "將不活躍頁面移出程序工作集（MemoryEmptyWorkingSets），之後存取時按需換回，可能帶來短暫分頁錯誤。"
+    },
+    "standbyList": {
+      "title": "待命頁面清單",
+      "desc": "丟棄仍可重複使用的檔案快取（MemoryPurgeStandbyList），之後再次讀取檔案需重新從磁碟載入。"
+    },
+    "modifiedList": {
+      "title": "已修改頁面清單",
+      "desc": "先將髒頁寫回磁碟（MemoryFlushModifiedList），磁碟忙碌時開銷較明顯。"
+    },
+    "systemFileCache": {
+      "title": "系統檔案快取",
+      "desc": "透過 SystemFileCacheInformationEx 修剪系統檔案快取工作集。"
+    },
+    "autoCleanFileCache": {
+      "title": "自動清理也包含待命與已修改清單",
+      "desc": "關閉時（預設）自動清理不動檔案快取，略過待命與已修改頁面清單以減少日常卡頓。"
+    }
+  }
+}

@@ -52,7 +52,8 @@
     "show": "Mostrar Argus",
     "quit": "Sair",
     "update": "Atualizar para {version}…",
-    "tooltip": "CPU {cpu}%  Memória {memory}%"
+    "tooltip": "CPU {cpu}%  Memória {memory}%",
+    "cleanMemory": "Clean memory"
   },
   "startup": {
     "managed": "Este aplicativo não permite alterações manuais nesta tarefa de inicialização.",

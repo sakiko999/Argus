@@ -27,14 +27,18 @@ mod startup;
 mod transfer;
 mod update;
 
+// Fork-only modules stay apart from upstream's sorted list.
+mod memory_cleanup;
+
 pub(in crate::frontend) use animation::AdapterListing;
 pub(in crate::frontend) use cards::BODY_INDENT;
 
-pub(super) const SECTIONS: [&str; 10] = [
+pub(super) const SECTIONS: [&str; 11] = [
     "language",
     "startup",
     "hotkey",
     "privilege",
+    "memoryCleanup",
     "motion",
     "data",
     "ai",
@@ -48,6 +52,7 @@ fn section_icon(section: &str) -> &'static str {
         "startup" => "PowerIcon",
         "hotkey" => "KeyboardIcon",
         "privilege" => "ShieldIcon",
+        "memoryCleanup" => "MemoryIcon",
         "motion" => "SparkleIcon",
         "data" => "HistoryIcon",
         "ai" => "BotIcon",
@@ -575,6 +580,7 @@ impl Desktop {
                     .folded("graphicsAdapter", acceleration_on),
                 );
             }
+            "memoryCleanup" => self.memory_cleanup_cards(&mut cards, window, cx),
             "data" => self.data_cards(&mut cards, window, cx),
             "ai" => self.ai_cards(&mut cards, window, cx),
             "rules" => self.rule_cards(&mut cards, window, cx),

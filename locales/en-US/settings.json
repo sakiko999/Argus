@@ -4,6 +4,7 @@
     "startup": "Startup and tray",
     "hotkey": "Keyboard shortcuts",
     "privilege": "Permissions",
+    "memoryCleanup": "Memory cleanup",
     "motion": "Animations",
     "data": "Data and history",
     "ai": "AI access",
