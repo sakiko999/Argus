@@ -1,0 +1,53 @@
+{
+  "title": "Pulizia memoria",
+  "desc": "Recupera la memoria di sistema manualmente o automaticamente. Disattivata per impostazione predefinita; richiede privilegi elevati o il servizio privilegiato.",
+  "status": {
+    "ready": "Pronto",
+    "needsPrivilege": "Servizio privilegiato richiesto"
+  },
+  "goToPrivilege": "Vai a Impostazioni → Autorizzazioni",
+  "openSettings": "Apri impostazioni pulizia memoria",
+  "cooldownNote": "La pulizia automatica utilizza un intervallo di attesa di {minutes} minuti per evitare attivazioni ripetute; se entrambe le condizioni si verificano insieme, viene eseguita una sola volta.",
+  "interval": {
+    "title": "Pulisci a intervalli regolari",
+    "desc": "Recupera periodicamente la memoria di sistema. Indipendente dalla soglia di utilizzo e utilizzabile insieme a essa.",
+    "off": "Disattivo",
+    "m30": "Ogni 30 min",
+    "h1": "Ogni 1 ora",
+    "h3": "Ogni 3 ore"
+  },
+  "threshold": {
+    "title": "Pulisci sopra soglia di memoria",
+    "desc": "Attiva automaticamente quando la memoria in uso raggiunge o supera la percentuale selezionata (consigliato 90%).",
+    "off": "Disattivo",
+    "current": "Utilizzo attuale: {percent} ({available} disponibili)"
+  },
+  "defer": {
+    "title": "Posticipa quando occupato o bloccato",
+    "desc": "Ritarda la pulizia automatica durante app a schermo intero, giochi, video a schermo intero, trascinamento del puntatore o schermata di blocco finché il sistema non è inattivo."
+  },
+  "scope": {
+    "title": "Ambito di pulizia",
+    "desc": "Scegli quali elenchi di memoria ridurre. Per impostazione predefinita la pulizia automatica non tocca le cache dei file.",
+    "workingSets": {
+      "title": "Working set dei processi",
+      "desc": "Sposta le pagine inattive fuori dai working set (MemoryEmptyWorkingSets); le pagine vengono ricaricate su richiesta."
+    },
+    "standbyList": {
+      "title": "Elenco pagine in standby",
+      "desc": "Scarta le pagine riutilizzabili della cache dei file (MemoryPurgeStandbyList); le letture successive vengono ricaricate dal disco."
+    },
+    "modifiedList": {
+      "title": "Elenco pagine modificate",
+      "desc": "Scrive prima su disco le pagine modificate (MemoryFlushModifiedList); sovraccarico evidente quando il disco è occupato."
+    },
+    "systemFileCache": {
+      "title": "Cache file di sistema",
+      "desc": "Riduce il working set della cache dei file di sistema tramite SystemFileCacheInformationEx."
+    },
+    "autoCleanFileCache": {
+      "title": "Includi elenchi standby e modificati nella pulizia automatica",
+      "desc": "Se disattivato (predefinito), la pulizia automatica salta gli elenchi standby e modificati mantenendo attiva la cache dei file."
+    }
+  }
+}

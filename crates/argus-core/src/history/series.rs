@@ -308,15 +308,16 @@ fn visit_gaps_loaded(
 fn visit_gaps_core(
     dir: &Path,
     in_range: &[(i64, PathBuf, Arc<Index>)],
-    older: impl Fn() -> Option<Stamp>,
+    older: impl Fn() -> Option<(Stamp, u8)>,
     newer: impl FnOnce() -> Option<Stamp>,
     from: i64,
     to: i64,
     mut visit: impl FnMut(Gap) -> bool,
 ) {
     let mut prev = None;
-    let crossing =
-        |a: Option<Stamp>, b: Option<Stamp>| gap(a?, b?).filter(|g| g.from <= to && g.to >= from);
+    let crossing = |a: Option<(Stamp, u8)>, b: Option<Stamp>| {
+        gap(a?, b?).filter(|g| g.from <= to && g.to >= from)
+    };
     for (_, _, idx) in in_range {
         if let Some(s) = idx.gap_start() {
             if prev.is_none() && s.ts >= from {
@@ -336,13 +337,13 @@ fn visit_gaps_core(
             }
         }
     }
-    if let Some(a) = prev.or_else(&older).filter(|s| s.ts + s.span <= to) {
+    if let Some((a, version)) = prev.or_else(&older).filter(|(s, _)| s.ts + s.span <= to) {
         let next = newer();
         let session = live(dir).first.filter(|s| s.ts > a.ts);
         let next = session
             .filter(|s| next.is_none_or(|b| s.ts < b.ts))
             .or(next);
-        if let Some(g) = crossing(Some(a), next) {
+        if let Some(g) = crossing(Some((a, version)), next) {
             visit(g);
         } else if next.is_none() && a.stop == 2 && a.ts + a.span < to {
             visit(Gap {
@@ -362,7 +363,34 @@ pub fn series(
     origin: i64,
     keys: &[String],
 ) -> HistorySeries {
-    let _read = maintenance::PUBLICATION
+    read_series(dir, from, to, bucket, origin, keys, true)
+}
+
+/// The plot keeps the aggregated result and refreshes just its tail.
+/// Streaming a coarse multi-day scan avoids filling the entire decoded
+/// frame cache with channels the plot has already reduced to a few points.
+pub fn plot_series(
+    dir: &Path,
+    from: i64,
+    to: i64,
+    bucket: i64,
+    origin: i64,
+    keys: &[String],
+) -> HistorySeries {
+    let cache_frames = to.saturating_sub(from) < 2 * DAY_MS || bucket < MINUTE_MS;
+    read_series(dir, from, to, bucket, origin, keys, cache_frames)
+}
+
+fn read_series(
+    dir: &Path,
+    from: i64,
+    to: i64,
+    bucket: i64,
+    origin: i64,
+    keys: &[String],
+    cache_frames: bool,
+) -> HistorySeries {
+    let _read = publication::PUBLICATION
         .read()
         .unwrap_or_else(|e| e.into_inner());
     if keys.len() > MAX_CHANNELS || keys.iter().any(|k| k.len() > MAX_METADATA_BYTES) {
@@ -485,7 +513,7 @@ pub fn series(
                     if !idx.try_visit_cached_v5_system_frames(range.clone(), &want, &mut visit)
                         && let Some(d) = read()
                     {
-                        d.visit_v5_system_frames(&want, visit);
+                        d.visit_v5_system_frames(&want, cache_frames, visit);
                     }
                     return;
                 }
@@ -604,6 +632,29 @@ pub fn series(
 mod tests {
     use super::*;
     use crate::history::tests::{snapshot, temp_dir};
+
+    #[test]
+    fn a_wide_plot_streams_the_same_values_without_retaining_raw_frames() {
+        let dir = temp_dir("plot-stream");
+        let base = 20_737 * DAY_MS;
+        let mut rec = HistoryRecorder::new(dir.clone());
+        for i in 0..410 {
+            rec.record(&snapshot(base + i * FRAME_MS, (i % 91) as f32, vec![]));
+        }
+        drop(rec);
+        let keys = ["cpu".into(), "memUsed".into(), "absent".into()];
+        let from = base - 3 * DAY_MS;
+        let to = base + 391 * FRAME_MS;
+        let plot = plot_series(&dir, from, to, 10 * MINUTE_MS, base, &keys);
+        assert!(plot.ts.len() >= 3);
+        assert_eq!(Index::cached_decoded_sys_bytes_for_dir(&dir), 0);
+        let full = series(&dir, from, to, 10 * MINUTE_MS, base, &keys);
+        assert_eq!(
+            serde_json::to_value(plot).unwrap(),
+            serde_json::to_value(full).unwrap()
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn live_cutover_owns_whole_buckets_and_alignment_survives_panning() {

@@ -15,7 +15,7 @@ pub(super) enum ListEntries<'a> {
 pub(super) struct TableLayout<'a> {
     pub(super) available: Pixels,
     pub(super) columns: &'a columns::Preferences,
-    pub(super) totals: HashMap<String, String>,
+    pub(super) totals: HashMap<String, totals::Total>,
     pub(super) bits: bool,
     pub(super) scope: (&'a str, &'a str),
     /// The process list the automatic column widths measure (`WidthRows`).
@@ -28,6 +28,10 @@ pub(super) struct TableLayout<'a> {
     /// measure, and the widths its columns were dragged to (`fills`).
     pub(super) entries: Option<ListEntries<'a>>,
     pub(super) list_widths: BTreeMap<String, f32>,
+    /// Whether the columns ease to the widths other `available` room gives
+    /// them, as when the details pane has gone. A window size takes effect
+    /// at once.
+    pub(super) eased: bool,
 }
 /// A column easing from one width to another.
 #[derive(Clone, Copy)]
@@ -144,6 +148,7 @@ impl NativeTable {
             marks,
             entries,
             list_widths,
+            eased,
         } = layout;
         let rows_changed = !Arc::ptr_eq(&self.rows, &rows);
         let had_rows = !self.rows.is_empty();
@@ -153,11 +158,12 @@ impl NativeTable {
             .as_ref()
             .is_some_and(|measured| !Arc::ptr_eq(&self.measured, measured));
         let totals_changed = self.totals != totals;
-        let locale = argus_core::i18n::locale();
+        let language = argus_core::i18n::revision();
         let byte_unit = ByteUnit::current();
         self.cell_values
             .configure(&rows, page, bits, leaks, marks, cx);
         if rows_changed || self.page != page {
+            self.group_view.app_widths = None;
             self.group_view.groups = Rc::new(if page == Page::Processes {
                 groups::groups(&rows)
             } else {
@@ -167,7 +173,23 @@ impl NativeTable {
         self.rows = rows;
         self.totals = totals;
         self.bits = bits;
+        // Keep conversions current even when a drag or scroll defers layout.
+        let assign_scales = |fields: &mut [Field]| {
+            for field in fields {
+                field.scale = self.totals.get(field.key).and_then(|total| total.scale);
+            }
+        };
+        if page == Page::Processes && preferences.resources != self.process_columns.resources {
+            self.cell_values.clear_values();
+            self.auto_widths.natural.retain(|key, _| {
+                columns::ProcessColumn::from_key(key).is_none_or(|column| {
+                    self.process_columns.resources.percentage(column)
+                        == preferences.resources.percentage(column)
+                })
+            });
+        }
         if self.page == page && !self.fields.is_empty() && cx.has_active_drag() {
+            assign_scales(&mut self.fields);
             return false;
         }
         let mut fields = if page == Page::Processes {
@@ -181,7 +203,7 @@ impl NativeTable {
             && self.available == available
             && self.font_size == font_size
             && self.font_epoch == font_epoch
-            && self.locale == locale
+            && self.language == language
             && self.byte_unit == byte_unit
             && self.scope.0 == scope.0
             && self.scope.1 == scope.1
@@ -205,19 +227,21 @@ impl NativeTable {
         if same_layout
             && (!contents || (!rows_changed && !totals_changed && !measured_changed) || gliding)
         {
+            assign_scales(&mut self.fields);
             return false;
         }
+        assign_scales(&mut fields);
         // A column whose contents or settings ask for another width eases
         // there; a new window size, text size or family, language or byte unit takes
         // effect at once, as do a list's first rows.
         let restyled = self.font_size != font_size
             || self.font_epoch != font_epoch
-            || self.locale != locale
+            || self.language != language
             || self.byte_unit != byte_unit;
         let animate = (page == Page::Processes || (fills(page) && had_rows))
             && self.page == page
             && !self.columns.is_empty()
-            && self.available == available
+            && (self.available == available || eased)
             && !restyled
             && !cx.reduce_motion();
         let shown: HashMap<&'static str, f32> = self
@@ -231,9 +255,10 @@ impl NativeTable {
         // them anew.
         if restyled {
             self.auto_widths.reset();
+            self.group_view.app_widths = None;
             self.fitted.clear();
         }
-        self.locale = locale;
+        self.language = language;
         self.byte_unit = byte_unit;
         self.scope = (scope.0.into(), scope.1.into());
         self.available = available;
@@ -518,7 +543,7 @@ impl NativeTable {
     fn share(&self, field: &Field) -> widths::Share {
         let natural = self.auto_widths.natural.get(field.key).copied();
         match field.track {
-            Track::Fit(minimum, _) if matches!(field.kind, CellKind::Name | CellKind::Dim) => {
+            Track::Fit(minimum, _) if matches!(field.kind, CellKind::Name | CellKind::Text) => {
                 widths::Share::Text {
                     natural: natural.unwrap_or(widths::Natural::fixed(minimum)),
                     min: minimum,
@@ -745,7 +770,7 @@ impl Desktop {
                 .iter()
                 .filter_map(|field| {
                     let total = delegate.totals.get(field.key)?;
-                    Some((field.key.to_string(), json!(total)))
+                    Some((field.key.to_string(), json!(total.full_text())))
                 })
                 .collect::<serde_json::Map<_, _>>()
         });

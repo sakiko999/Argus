@@ -60,11 +60,13 @@ unsafe extern "system" {
     fn GetPackagePathByFullName(name: PCWSTR, length: *mut u32, path: PWSTR) -> u32;
 }
 
-/// The package and app a process runs as.
+/// The package and optional app a process runs as.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Identity {
-    /// `Family!AppId`, e.g. `Microsoft.WindowsTerminal_8wekyb3d8bbwe!App`.
-    pub aumid: Box<str>,
+    /// `Family!AppId`, e.g. `Microsoft.WindowsTerminal_8wekyb3d8bbwe!App`,
+    /// or `None` for a packaged process outside any app (such as a background
+    /// task host without an AUMID or a packaged service identified by path).
+    pub aumid: Option<Box<str>>,
     pub full_name: Box<str>,
 }
 
@@ -79,12 +81,14 @@ pub(crate) fn identity(process: HANDLE) -> Option<Identity> {
     }
     let mut aumid = [0u16; 256];
     let mut length = aumid.len() as u32;
-    // Fails for a packaged process outside any app, e.g. a package's background task.
-    if unsafe { GetApplicationUserModelId(process, &mut length, PWSTR(aumid.as_mut_ptr())) } != 0 {
-        return None;
-    }
+    // Fails for a packaged process outside any app, e.g. a package's background
+    // task; keep the package full name so it can still group with its family.
+    let aumid =
+        (unsafe { GetApplicationUserModelId(process, &mut length, PWSTR(aumid.as_mut_ptr())) }
+            == 0)
+            .then(|| from_wide(&aumid).into());
     Some(Identity {
-        aumid: from_wide(&aumid).into(),
+        aumid,
         full_name: from_wide(&full_name).into(),
     })
 }
@@ -127,8 +131,11 @@ fn full_name_like(name: &str) -> bool {
 }
 
 /// What the shell calls a packaged app, and which of its processes go by it.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct AppMeta {
+    pub artwork: Option<Arc<crate::artwork::Artwork>>,
+    pub(crate) retry_at: Option<std::time::Instant>,
+    pub(crate) retries: u8,
     /// The display name, in the Windows display language.
     pub name: Option<Arc<str>>,
     /// The manifest's `Executable`, lowercase with backslashes, relative to the package.
@@ -136,46 +143,80 @@ pub struct AppMeta {
     /// Start lists the app: its manifest does not set `AppListEntry="none"`,
     /// as shell parts such as Start, Search and the lock screen do.
     pub listed: bool,
+    /// Number of Start-listed `<Application>` entries (`AppListEntry != "none"`)
+    /// declared in the package's `AppxManifest.xml`. Matches Task Manager's
+    /// `StateRepositoryApplicationInfoProvider::GetAppCountForAppUserModelId`.
+    pub package_apps: Option<u16>,
 }
 
 impl AppMeta {
-    /// The name for this app's process running `path`. Only the app's own
-    /// executable goes by it; helpers that inherit the identity (a terminal's
-    /// console host, a background task host) keep their descriptions.
-    pub fn name_for(&self, path: Option<&str>) -> Option<Arc<str>> {
-        let (name, executable) = (self.name.as_ref()?, self.executable.as_deref()?);
-        let path = path?.replace('/', "\\").to_lowercase();
-        let own = path == executable
+    pub(crate) fn has_executable(&self) -> bool {
+        self.executable.is_some()
+    }
+
+    /// Only the app's own executable gets the application's name and
+    /// artwork. Helpers can inherit its AUMID but have their own identity.
+    pub(crate) fn for_executable(&self, path: Option<&str>) -> Option<&Self> {
+        self.owns(path).then_some(self)
+    }
+
+    fn owns(&self, path: Option<&str>) -> bool {
+        let (Some(path), Some(executable)) = (path, self.executable.as_deref()) else {
+            return false;
+        };
+        let path = path.replace('/', "\\").to_lowercase();
+        path == executable
             || path
                 .strip_suffix(executable)
-                .is_some_and(|rest| rest.ends_with('\\'));
-        own.then(|| name.clone())
+                .is_some_and(|rest| rest.ends_with('\\'))
     }
 }
 
-/// Resolves an app's name and executable; needs COM on the calling thread.
-pub(crate) fn resolve(identity: &Identity) -> AppMeta {
-    let Some(name) = display_name(&identity.aumid) else {
-        // Not an app the shell knows: e.g. the per-package IDs of Runtime Broker.
-        return AppMeta::default();
+/// Resolves an app's name, executable, and its package's listed app count;
+/// needs COM on the calling thread.
+pub(crate) fn resolve_with(
+    identity: &Identity,
+    artwork: impl FnOnce(&IShellItem) -> Option<Arc<crate::artwork::Artwork>>,
+) -> AppMeta {
+    let item = identity.aumid.as_deref().and_then(shell_item);
+    let name = item
+        .as_ref()
+        .and_then(|i| display_name(i, identity.aumid.as_deref()?));
+    let app = item.as_ref().and_then(|_| {
+        identity
+            .aumid
+            .as_deref()?
+            .split_once('!')
+            .map(|(_, app)| app)
+    });
+    let manifest_info = manifest(&identity.full_name).and_then(|xml| manifest_apps(&xml, app));
+    let (package_apps, entry) = match manifest_info {
+        Some(info) => (Some(info.listed_count), info.entry.unwrap_or_default()),
+        None => (None, Application::default()),
     };
-    let app = identity.aumid.split_once('!').map_or("", |(_, app)| app);
-    let entry = manifest(&identity.full_name)
-        .and_then(|xml| application(&xml, app))
-        .unwrap_or_default();
     AppMeta {
+        retry_at: None,
+        retries: 0,
+        artwork: entry
+            .executable
+            .as_ref()
+            .and(item.as_ref())
+            .and_then(artwork),
         executable: entry.executable,
         listed: entry.listed,
-        name: Some(name.into()),
+        name: name.map(Into::into),
+        package_apps,
     }
 }
 
 /// The app's name in the shell's Applications folder, where Start lists apps.
 /// It also knows apps hidden from Start (Search, the lock screen).
-fn display_name(aumid: &str) -> Option<String> {
+pub(crate) fn shell_item(aumid: &str) -> Option<IShellItem> {
     let path = wide(&format!(r"shell:AppsFolder\{aumid}"));
-    let item: IShellItem =
-        unsafe { SHCreateItemFromParsingName(PCWSTR(path.as_ptr()), None) }.ok()?;
+    unsafe { SHCreateItemFromParsingName(PCWSTR(path.as_ptr()), None) }.ok()
+}
+
+fn display_name(item: &IShellItem, aumid: &str) -> Option<String> {
     let raw = unsafe { item.GetDisplayName(SIGDN_NORMALDISPLAY) }.ok()?;
     let name = unsafe { raw.to_string() };
     unsafe { CoTaskMemFree(Some(raw.0.cast_const().cast())) };
@@ -187,9 +228,15 @@ fn display_name(aumid: &str) -> Option<String> {
 /// registered in `shell:AppsFolder` (for example `File Explorer` for
 /// `%SystemRoot%\explorer.exe` or a Start Menu shortcut's display name);
 /// needs COM on the calling thread.
+#[cfg(test)]
 pub(crate) fn desktop_display_name(path: &str, roots: &DesktopRoots) -> Option<String> {
+    desktop_item(path, roots).map(|(name, _)| name)
+}
+
+pub(crate) fn desktop_item(path: &str, roots: &DesktopRoots) -> Option<(String, IShellItem)> {
     let aumid = desktop_aumid(path, roots)?;
-    display_name(&aumid)
+    let item = shell_item(&aumid)?;
+    Some((display_name(&item, &aumid)?, item))
 }
 
 /// Maps a local unpackaged `.exe` path to the AppUserModelID under which
@@ -332,8 +379,19 @@ fn publisher(xml: &str) -> Option<Arc<str>> {
     (!name.is_empty() && !name.starts_with("ms-resource:")).then(|| name.into())
 }
 
-/// The app `app` in the manifest `xml`.
-fn application(xml: &str, app: &str) -> Option<Application> {
+/// Summary of the `<Applications>` section of a package's `AppxManifest.xml`.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ManifestApps {
+    /// Count of `<Application>` entries with `VisualElements` and
+    /// `AppListEntry != "none"`.
+    listed_count: u16,
+    /// Details of the requested `Id`, when asked for and present.
+    entry: Option<Application>,
+}
+
+/// Parses `<Applications>` from `xml`, counting Start-listed apps and
+/// optionally locating `app` by `Id`.
+fn manifest_apps(xml: &str, app: Option<&str>) -> Option<ManifestApps> {
     // Not `XmlDocument::new()`: its process-wide factory cache outlives the
     // apartment of a metadata store that has been dropped (`util::activate`).
     let document = activate::<XmlDocument>().ok()?;
@@ -351,23 +409,38 @@ fn application(xml: &str, app: &str) -> Option<Application> {
             "/*[local-name()='Package']/*[local-name()='Applications']/*[local-name()='Application']",
         ))
         .ok()?;
-    let node = apps.into_iter().find(|node| attribute(node, "Id") == app)?;
-    let executable = attribute(&node, "Executable")
-        .trim()
-        .replace('/', "\\")
-        .to_lowercase();
-    // `uap:VisualElements` in today's manifests, `VisualElements` in older ones.
-    let listed = node
-        .SelectSingleNode(&HSTRING::from("*[local-name()='VisualElements']"))
-        .ok()
-        .is_some_and(|visual| {
-            !attribute(&visual, "AppListEntry")
+    let mut listed_count: u16 = 0;
+    let mut entry = None;
+    for node in apps {
+        // `uap:VisualElements` in today's manifests, `VisualElements` in older ones.
+        let listed = node
+            .SelectSingleNode(&HSTRING::from("*[local-name()='VisualElements']"))
+            .ok()
+            .is_some_and(|visual| {
+                !attribute(&visual, "AppListEntry")
+                    .trim()
+                    .eq_ignore_ascii_case("none")
+            });
+        if listed {
+            listed_count = listed_count.saturating_add(1);
+        }
+        if entry.is_none()
+            && let Some(target) = app
+            && attribute(&node, "Id") == target
+        {
+            let executable = attribute(&node, "Executable")
                 .trim()
-                .eq_ignore_ascii_case("none")
-        });
-    Some(Application {
-        executable: (!executable.is_empty()).then(|| executable.into()),
-        listed,
+                .replace('/', "\\")
+                .to_lowercase();
+            entry = Some(Application {
+                executable: (!executable.is_empty()).then(|| executable.into()),
+                listed,
+            });
+        }
+    }
+    Some(ManifestApps {
+        listed_count,
+        entry,
     })
 }
 
@@ -378,24 +451,38 @@ mod tests {
     #[test]
     fn only_the_apps_own_executable_goes_by_its_name() {
         let app = AppMeta {
+            artwork: None,
+            retry_at: None,
+            retries: 0,
             name: Some("App".into()),
             executable: Some(r"app\main.exe".into()),
             listed: true,
+            package_apps: Some(1),
         };
         let root = r"C:\Program Files\WindowsApps\Example_1.0.0.0_x64__abc";
-        let named = |path: &str| app.name_for(Some(path)).is_some();
+        let named = |path: &str| {
+            app.for_executable(Some(path))
+                .and_then(|a| a.name.as_ref())
+                .is_some()
+        };
         assert!(named(&format!(r"{root}\app\main.exe")));
         assert!(named(&format!(r"{root}/APP/Main.exe")));
         assert!(!named(&format!(r"{root}\app\helper.exe")));
         assert!(!named(&format!(r"{root}\app\notmain.exe")));
         assert!(!named(&format!(r"{root}\main.exe")));
-        assert!(app.name_for(None).is_none());
+        assert!(app.for_executable(None).is_none());
         let unnamed = AppMeta {
+            artwork: None,
+            retry_at: None,
+            retries: 0,
             name: None,
             executable: Some("main.exe".into()),
             listed: true,
+            package_apps: Some(1),
         };
-        assert!(unnamed.name_for(Some(r"C:\main.exe")).is_none());
+        let own = unnamed.for_executable(Some(r"C:\main.exe")).unwrap();
+        assert!(own.name.is_none());
+        assert!(unnamed.for_executable(Some(r"C:\helper.exe")).is_none());
     }
 
     #[test]
@@ -491,7 +578,8 @@ mod tests {
                 windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
             )
         };
-        let entry = |app| application(xml, app);
+        let entry = |app| manifest_apps(xml, Some(app)).and_then(|m| m.entry);
+        assert_eq!(manifest_apps(xml, None).map(|m| m.listed_count), Some(2));
         assert_eq!(
             entry("App"),
             Some(Application {

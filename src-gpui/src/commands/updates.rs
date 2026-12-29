@@ -31,7 +31,9 @@ pub fn set_update_settings(
 ) -> Result<SettingsView, String> {
     let proxy = updater::normalize_proxy(&proxy)?;
     let store = app.settings();
-    let previous = store.get().update_channel;
+    let previous = store.get();
+    let changed_route =
+        previous.update_route != route || (route.uses_proxy() && previous.update_proxy != proxy);
     store
         .update(|s| {
             s.update_check = check;
@@ -44,18 +46,27 @@ pub fn set_update_settings(
     // old channel. Look at the new one now only where checks unasked for
     // may run (automatic checks on, onboarding behind); otherwise "Check
     // now" is the request.
-    if previous != channel {
+    if previous.update_channel != channel {
         updater::reset(app);
         if updater::unasked_checks_allowed(check, store.get().onboarding) {
             let handle = app.clone();
             crate::async_runtime::spawn(async move { updater::check(&handle).await });
         }
+    } else if changed_route {
+        updater::reroute(app);
     }
     Ok(settings_view(app))
 }
 
-pub fn open_release_page(version: String) -> Result<(), String> {
-    updater::open_release_page(&version)
+pub fn open_release_page(
+    app: &Host,
+    version: String,
+    portable_download: bool,
+) -> Result<(), String> {
+    updater::open_release_page(
+        &version,
+        portable_download && app.settings().get().update_route == UpdateRoute::Official,
+    )
 }
 
 pub fn open_sensor_driver_page() -> Result<(), String> {
@@ -81,6 +92,11 @@ pub fn open_download_page() -> Result<(), String> {
 /// Opens one of the project's pages named by `argus_app::commands::project_page`.
 pub fn open_project_page(page: String) -> Result<(), String> {
     app_commands::open_project_page(&HostShellPort(None), updater::REPO, page)
+}
+
+/// Opens the hardware support form with its title and code filled in.
+pub fn open_hardware_issue(title: &str, code: &str) -> Result<(), String> {
+    app_commands::open_hardware_issue(&HostShellPort(None), updater::REPO, title, code)
 }
 
 /// Opens the guide's section on resolving an error, in the interface's

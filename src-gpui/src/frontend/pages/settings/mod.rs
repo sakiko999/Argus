@@ -6,7 +6,7 @@
 //! in a submodule named for its section. `cards` holds the card frames and
 //! controls the sections share (other pages build their cards with them
 //! too), and `results` what the host's answers to settings commands change.
-use super::section_rail::{RailEntry, RailSection, SectionCard};
+use super::section_rail::{Located, RailEntry, RailSection, SectionCard};
 use super::*;
 use crate::frontend::widgets::Tone;
 use crate::updater::UpdatePhase;
@@ -19,6 +19,7 @@ mod fonts;
 mod hotkey;
 mod language;
 mod name_marks;
+mod plugins;
 mod privilege;
 mod results;
 mod rules;
@@ -26,12 +27,14 @@ mod shortcuts;
 mod startup;
 mod transfer;
 mod update;
+pub(in crate::frontend) use fonts::FontTarget;
 
 // Fork-only modules stay apart from upstream's sorted list.
 mod memory_cleanup;
 
 pub(in crate::frontend) use animation::AdapterListing;
 pub(in crate::frontend) use cards::BODY_INDENT;
+pub(in crate::frontend) use plugins::PluginPanel;
 
 pub(super) const SECTIONS: [&str; 11] = [
     "language",
@@ -56,7 +59,7 @@ fn section_icon(section: &str) -> &'static str {
         "motion" => "SparkleIcon",
         "data" => "HistoryIcon",
         "ai" => "BotIcon",
-        "rules" => "BoltIcon",
+        "rules" => "RulesIcon",
         "update" => "UpdateIcon",
         "transfer" => "ArchiveIcon",
         _ => "InfoIcon",
@@ -65,11 +68,12 @@ fn section_icon(section: &str) -> &'static str {
 
 /// A short local time for "last checked" (month-day hour:minute).
 pub(super) fn short_time(ms: i64) -> String {
-    let Ok(value) = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)) else {
+    let Some(value) = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000))
+        .ok()
+        .and_then(crate::regional::local_time)
+    else {
         return label("format.missing");
     };
-    let offset = time::UtcOffset::local_offset_at(value).unwrap_or(time::UtcOffset::UTC);
-    let value = value.to_offset(offset);
     format!(
         "{:02}-{:02} {:02}:{:02}",
         u8::from(value.month()),
@@ -80,8 +84,7 @@ pub(super) fn short_time(ms: i64) -> String {
 }
 
 impl Desktop {
-    /// Settings polls once on arrival; only the rule statistics and the
-    /// state of AI access follow.
+    /// Settings polls once on arrival; only the state of AI access follows.
     pub(in crate::frontend) fn poll_settings(
         &mut self,
         window: &mut Window,
@@ -126,14 +129,8 @@ impl Desktop {
                 cx,
             );
             self.read_graphics_adapters(cx);
+            self.read_plugins(window, cx);
         }
-        self.request(
-            crate::app_command::AppCommand::RuleStats,
-            Some(Answer::RuleStats),
-            crate::app_command::RequestMeta::default(),
-            window,
-            cx,
-        );
         self.request(
             crate::app_command::AppCommand::AiAccessStatus,
             Some(Answer::AiAccess),
@@ -143,7 +140,7 @@ impl Desktop {
         );
     }
 
-    /// Opens Settings at a card, pointing it out.
+    /// Opens Settings at a card, scrolled into view, pointing it out.
     pub(in crate::frontend) fn locate_setting(
         &mut self,
         section: &str,
@@ -166,7 +163,7 @@ impl Desktop {
         } else {
             self.set_settings_section(section, window, cx);
         }
-        self.nav.located = Some((item.to_owned(), Instant::now()));
+        self.nav.located = Some(Located::new(item));
     }
 
     pub(in crate::frontend) fn tick_settings(&mut self) -> bool {
@@ -175,18 +172,9 @@ impl Desktop {
             .nav
             .located
             .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(2000))
+            .is_some_and(|located| located.at.elapsed() > Duration::from_millis(2000))
         {
             self.nav.located = None;
-            changed = true;
-        }
-        if self
-            .nav
-            .focus_rule
-            .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(1600))
-        {
-            self.nav.focus_rule = None;
             changed = true;
         }
         changed
@@ -197,7 +185,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.nav.located.is_some() || self.nav.focus_rule.is_some() {
+        if self.nav.located.is_some() {
             window.request_animation_frame();
         }
         let pending_update = self.held.updates.get().is_some_and(|status| {
@@ -207,6 +195,7 @@ impl Desktop {
         let sections = SECTIONS
             .into_iter()
             .map(|section| RailSection {
+                headed: true,
                 entry: RailEntry {
                     key: section,
                     name: label(&format!("settings.sections.{section}")),
@@ -247,6 +236,7 @@ impl Desktop {
                     ),
                     [lang_title],
                 ));
+                cards.push(self.plugins_setting(cx));
                 let themes = ["system", "light", "dark"]
                     .map(|value| (value, label(&format!("settings.theme.{value}"))));
                 let theme = String::from(self.held.settings.theme);
@@ -340,6 +330,13 @@ impl Desktop {
                     "settings.userGroups.title",
                     "settings.userGroups.desc",
                     vec![self.user_grouping_setting(cx)],
+                ));
+                cards.push(self.setting_text(
+                    "groupByType",
+                    "LayersIcon",
+                    "settings.typeGroups.title",
+                    "settings.typeGroups.desc",
+                    vec![self.type_grouping_setting(cx)],
                 ));
                 let hold = self.toggle(
                     "holdOrder",
@@ -583,7 +580,7 @@ impl Desktop {
             "memoryCleanup" => self.memory_cleanup_cards(&mut cards, window, cx),
             "data" => self.data_cards(&mut cards, window, cx),
             "ai" => self.ai_cards(&mut cards, window, cx),
-            "rules" => self.rule_cards(&mut cards, window, cx),
+            "rules" => cards.push(self.rules_setting(cx)),
             "update" => self.update_cards(&mut cards, window, cx),
             "transfer" => self.transfer_cards(&mut cards, cx),
             _ => {}

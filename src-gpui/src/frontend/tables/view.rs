@@ -77,6 +77,11 @@ impl Render for TableFrame {
         let processes = state.delegate().page == Page::Processes;
         let has_rows = !state.delegate().rows.is_empty();
         let columns = state.horizontal_scroll_handle.as_ref().clone();
+        let crossing = processes
+            && state.delegate().owner.upgrade().is_some_and(|owner| {
+                let charts = &owner.read(cx).charts;
+                charts.pane_fade.crossing(&charts.live_motions)
+            });
         use gpui_kit::base::actions::{
             SelectDown, SelectFirst, SelectLast, SelectPageDown, SelectUp,
         };
@@ -133,7 +138,11 @@ impl Render for TableFrame {
             .when(has_rows && !processes && !own_rows, |d| {
                 d.child(scrollbar::scrollbar("table-scrollbar", &rows, dark).view(table))
             })
-            .child(scrollbar::table_columns(&columns, dark, table))
+            // While the details pane fades, the process page draws this bar as
+            // well (`Desktop::table_columns_scrollbars`).
+            .when(!crossing, |d| {
+                d.child(scrollbar::table_columns(&columns, dark, table))
+            })
     }
 }
 /// Shows the desktop's selection in the table without the side effects of a
@@ -217,6 +226,7 @@ impl Desktop {
                         marks,
                         entries,
                         list_widths,
+                        eased: false,
                     },
                     sort,
                     cx,
@@ -238,8 +248,8 @@ impl Desktop {
         }
     }
     /// The list's vertical scrollbar for a page that draws it beside the table:
-    /// the process page, whose list is drawn narrower than it is laid out while
-    /// the details pane opens or closes.
+    /// the process page, which draws it at both edges the list has while its
+    /// details pane fades.
     pub(in crate::frontend) fn table_scrollbar(&self, cx: &App) -> Option<scrollbar::Scrollbar> {
         // The distribution view draws no rows, so it has nothing to scroll.
         if self.process.rows.is_empty() || self.shows_treemap() {
@@ -253,6 +263,29 @@ impl Desktop {
                 .stretch(bounce::Stretch::By(state.delegate().stretch.clone()))
                 .view(table.entity_id()),
         )
+    }
+    /// The bars that scroll the process list's columns while its details pane,
+    /// `pane` wide, fades over it: the list's own, and the one it has beside
+    /// the pane. Each fades with the edge it belongs to.
+    pub(in crate::frontend) fn table_columns_scrollbars(
+        &self,
+        pane: Pixels,
+        cx: &App,
+    ) -> Option<[scrollbar::Scrollbar; 2]> {
+        let table = self.table_chrome.table.as_ref()?;
+        let state = table.read(cx);
+        let handle = state.horizontal_scroll_handle.as_ref();
+        // The first column does not scroll.
+        let content = (1..state.delegate().columns.len())
+            .filter_map(|column| state.col_width(column))
+            .fold(px(0.), |sum, width| sum + width);
+        let bar = || scrollbar::table_columns(handle, self.nav.palette.dark, table.entity_id());
+        Some([
+            bar(),
+            bar()
+                .named("table-columns-scrollbar-beside")
+                .shorter(pane, content),
+        ])
     }
     /// The process list's groups beside its scrollbar (`groups::Rail`), for
     /// the page to draw under the bar, where it draws the bar.
@@ -348,6 +381,15 @@ impl Desktop {
                 state.delegate_mut().horizontal = Some(horizontal);
                 state
             });
+            if self.nav.page == Page::Startup {
+                self.subscriptions.push(cx.on_focus_out(
+                    &table.read(cx).focus_handle(cx),
+                    window,
+                    |this, _, _, cx| {
+                        this.leave_startup_keyboard(cx);
+                    },
+                ));
+            }
             self.subscriptions.push(cx.subscribe_in(
                 &table,
                 window,
@@ -425,6 +467,9 @@ impl Desktop {
                         if echo {
                             return;
                         }
+                        if this.nav.page == Page::Startup && window.last_input_was_keyboard() {
+                            source.read(cx).focus_handle(cx).focus(window, cx);
+                        }
                         let click =
                             source.update(cx, |state, _| state.delegate_mut().row_click.take());
                         if let Some(row) = this.process.rows.get(*index).cloned() {
@@ -450,9 +495,8 @@ impl Desktop {
                                 this.sync_table_selection(cx);
                             } else if let Some((clicked, event, pressed)) = click
                                 && clicked == *index
-                                && this.nav.page == Page::Processes
-                                && this.process_focus() == Some(&row.key)
-                                && !this.picking()
+                                && this.process.selected.get(&this.nav.page) == Some(&row.key)
+                                && (this.nav.page != Page::Processes || !this.picking())
                             {
                                 this.click_selected(&row, &event, pressed, window, cx);
                             } else {
@@ -542,7 +586,9 @@ impl Desktop {
         let available = window.viewport_size().width
             - px(24.)
             - px(
-                if self.nav.page == Page::Processes && self.details_shown() {
+                // Until it has faded out: the columns stay where they are
+                // beside it.
+                if self.nav.page == Page::Processes && self.charts.pane_fade.placed() {
                     self.details_display_width(window)
                 } else {
                     0.
@@ -579,7 +625,7 @@ impl Desktop {
                 || delegate.font_size != theme::font(12.)
                 || delegate.font_epoch != theme::font_epoch()
                 || delegate.bits != bits
-                || delegate.locale != argus_core::i18n::locale()
+                || delegate.language != argus_core::i18n::revision()
                 || delegate.byte_unit != ByteUnit::current()
         };
         let totals = if stale {
@@ -588,6 +634,7 @@ impl Desktop {
             HashMap::new()
         };
         let entries = self.list_entries(page);
+        let eased = page == Page::Processes && self.charts.pane_fade.gave_way();
         let changed = table.update(cx, |state, cx| {
             let mut changed = false;
             // A column dragged to a width is drawn at it already: a glide to
@@ -615,6 +662,7 @@ impl Desktop {
                         marks: name_marks::Shown::load(&self.prefs),
                         entries,
                         list_widths,
+                        eased,
                     },
                     sort,
                     cx,
@@ -679,6 +727,9 @@ impl Desktop {
             .on_hover(cx.listener(|this, hovered, window, cx| {
                 if *hovered {
                     this.table_chrome.pointer_in_table = true;
+                    if this.nav.page == Page::Startup {
+                        this.schedule_startup_order(Duration::ZERO, cx);
+                    }
                 } else if this.overlay.popup.is_some() || this.overlay.modal.is_some() {
                     // A menu or dialog opened over the pointer ends the hover
                     // without the pointer leaving the list: the rows stay held
@@ -711,14 +762,32 @@ impl Desktop {
     /// menu or dialog has covered the pointer, the hover has ended already,
     /// and the pointer can then move off the list, or out of the window,
     /// with nothing said.
-    fn leave_watch(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(in crate::frontend) fn leave_watch(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let owner = cx.entity().downgrade();
+        let startup = self.nav.page == Page::Startup;
         canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
                 // The part of the list on screen: the details pane covers the
                 // rest while it slides open (`shift::clipped`).
                 let shown = bounds.intersect(&window.content_mask().bounds);
+                if startup {
+                    let down = owner.clone();
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture && shown.contains(&event.position) {
+                            let _ = down.update(cx, |this, cx| this.startup_press(true, cx));
+                        }
+                    });
+                    let up = owner.clone();
+                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            let _ = up.update(cx, |this, cx| this.startup_press(false, cx));
+                        }
+                    });
+                }
                 let moved = owner.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture && !shown.contains(&event.position) {

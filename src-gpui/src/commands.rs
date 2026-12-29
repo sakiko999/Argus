@@ -31,11 +31,12 @@ pub use process::{
     app_info, control_process_window, create_dump, debug_process, desktop_shell, disk_details,
     kill_process, kill_process_tree, manage_task_manager, open_native_task_manager,
     open_user_accounts, process_details, registered_debugger, restart_explorer, reveal_in_explorer,
-    run_task, set_cpu_sets, set_efficiency_mode, set_interval, set_io_priority,
-    set_memory_priority, set_paused, set_priority, set_suspended, sign_out_user,
-    task_manager_status,
+    run_task, set_cores, set_efficiency_mode, set_interval, set_io_priority, set_memory_priority,
+    set_paused, set_priority, set_suspended, sign_out_user, task_manager_status,
 };
-pub(crate) use process::{check_signature, set_extra_counters, set_signature_checks};
+pub(crate) use process::{
+    check_signature, set_extra_counters, set_process_user_names, set_signature_checks,
+};
 pub use services::{
     close_connection, control_service, delete_service, delete_startup_item, find_lockers,
     list_connections, list_services, list_startup, open_services_console, set_service_start_type,
@@ -48,15 +49,16 @@ pub use settings::{
     resume_hotkey, rule_stats, save_change, set_administrator_mode, set_ai_access, set_autostart,
     set_background_intervals, set_close_to_tray, set_desktop_monitor, set_graphics_adapter,
     set_hardware_acceleration, set_hotkey, set_hotkey_enabled, set_kernel_sensors, set_language,
-    set_rules, set_taskbar_monitor, set_theme, set_thresholds, set_tray, set_update_notify,
-    set_whats_new, suspend_hotkey,
+    set_language_plugin, set_rules, set_taskbar_monitor, set_theme, set_thresholds, set_tray,
+    set_update_notify, set_whats_new, suspend_hotkey,
 };
 // Fork-only, kept separate so upstream can rewrap the list above.
 pub use settings::{clean_memory, set_memory_cleanup};
 pub use updates::{
-    check_update, install_update, open_channel, open_community, open_download_page, open_help,
-    open_homepage, open_latest_release, open_project_page, open_release_page, open_repository,
-    open_sensor_driver_page, set_update_settings, update_status,
+    check_update, install_update, open_channel, open_community, open_download_page,
+    open_hardware_issue, open_help, open_homepage, open_latest_release, open_project_page,
+    open_release_page, open_repository, open_sensor_driver_page, set_update_settings,
+    update_status,
 };
 
 use crate::shell;
@@ -191,14 +193,14 @@ fn to_service_operation(op: &PrivilegedOperation) -> Operation {
             create_time: *create_time,
             priority: *priority,
         },
-        PrivilegedOperation::CpuSets {
+        PrivilegedOperation::Cores {
             pid,
             create_time,
-            sets,
-        } => Operation::CpuSets {
+            change,
+        } => Operation::Cores {
             pid: *pid,
             create_time: *create_time,
-            sets: *sets,
+            change: change.clone(),
         },
         PrivilegedOperation::Suspend {
             pid,
@@ -258,6 +260,7 @@ impl PrivilegeRouter for ServicePrivilegeRouter {
             Routed::Replied(reply) => PrivilegedRoute::Replied(Box::new(match *reply {
                 Reply::Done => PrivilegedReply::Done,
                 Reply::Priority(p) => PrivilegedReply::Priority(p),
+                Reply::Cores(limits) => PrivilegedReply::Cores(limits),
                 Reply::Error(e) => PrivilegedReply::Error(e),
                 _ => PrivilegedReply::Error(ActionError::UnexpectedReply),
             })),
@@ -501,6 +504,7 @@ mod tests {
 
     #[test]
     fn history_settings_move_clear_and_reset_through_sampler_and_dispatch() {
+        use argus_core::watch::{WatchState, WatchView};
         use serde_json::json;
         use std::sync::{Arc, mpsc};
         let root = std::env::temp_dir().join(format!(
@@ -578,6 +582,22 @@ mod tests {
                 name: "test".into(),
             },
         });
+        // Every process of this test program is watched, not this one alone:
+        // other tests start it again, and so do test runs side by side.
+        let own_run = || {
+            let view: WatchView = serde_json::from_value(
+                ask(AppCommand::WatchProcess {
+                    action: argus_core::watch::WatchAction::Status,
+                })
+                .into_value(),
+            )
+            .unwrap();
+            view.runs
+                .iter()
+                .find(|run| run.pid == std::process::id() && run.create_time == created)
+                .filter(|_| view.live_runs != 0)
+                .map(|run| run.state)
+        };
         core_history::prepare_directory(&default, Some(&other)).unwrap();
         let existing = std::fs::read_dir(&default)
             .unwrap()
@@ -597,12 +617,10 @@ mod tests {
             .is_err()
         );
         assert!(host.settings().get().history_dir.is_none());
-        assert_eq!(
-            ask(AppCommand::WatchProcess {
-                action: argus_core::watch::WatchAction::Status,
-            })
-            .into_value()["liveRuns"],
-            1
+        let state = own_run();
+        assert!(
+            matches!(state, Some(WatchState::Recording | WatchState::Gap)),
+            "{state:?}"
         );
         assert_eq!(std::fs::read(other.join(&existing)).unwrap(), b"existing");
         std::fs::remove_file(other.join(existing)).unwrap();
@@ -613,12 +631,10 @@ mod tests {
         })
         .into_value();
         assert_eq!(v["historyDir"], json!(other));
-        assert_eq!(
-            ask(AppCommand::WatchProcess {
-                action: argus_core::watch::WatchAction::Status,
-            })
-            .into_value()["liveRuns"],
-            1
+        let state = own_run();
+        assert!(
+            matches!(state, Some(WatchState::Recording | WatchState::Gap)),
+            "{state:?}"
         );
         assert!(other.join("program-watch.v2.bin").is_file());
         assert_eq!(std::fs::read_dir(&default).unwrap().count(), 1);
@@ -744,12 +760,17 @@ mod tests {
         // Every language the website offers has its own address.
         let pages = Locale::ALL
             .iter()
-            .filter(|locale| !matches!(locale, Locale::PtBr | Locale::HeIl | Locale::ArSa))
+            .filter(|locale| {
+                !matches!(
+                    locale,
+                    Locale::PtBr | Locale::ItIt | Locale::HeIl | Locale::ArSa
+                )
+            })
             .map(|locale| {
                 app_commands::website_page("https://argustask.com", *locale, "/download/")
             })
             .collect::<std::collections::HashSet<_>>();
-        assert_eq!(pages.len(), Locale::ALL.len() - 3);
+        assert_eq!(pages.len(), Locale::ALL.len() - 4);
         assert_eq!(
             app_commands::website_page("https://argustask.com", Locale::KoKr, "/download/"),
             "https://argustask.com/ko/download/"

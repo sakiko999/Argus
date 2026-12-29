@@ -1,13 +1,13 @@
 {
   "productName": "Argus",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "identifier": "dev.argus.taskmanager",
   "publisher": "Argus contributors",
   "copyright": "© 2026 Argus contributors",
   "homepage": "https://argustask.com",
   "community": {
-    "url": "https://qm.qq.com/q/97YqJAQRNK",
-    "group": "453803497",
+    "url": "https://qm.qq.com/q/vDZcqepGZU",
+    "group": "1102367945",
     "discord": "https://discord.gg/DUJzvrTNDq",
     "channel": "https://t.me/argustask"
   },
