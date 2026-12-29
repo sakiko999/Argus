@@ -13,6 +13,7 @@ import {
   type RefObject,
 } from "react";
 import { Icon, Logo, ProcessIcon, type UiIcon } from "./icons";
+import qq from "../../../content/qq.json";
 import SectionPage from "./SectionPage";
 import Hundred from "./Hundred";
 // Dialogs the window opens over any page, loaded with these pages.
@@ -23,6 +24,7 @@ import HistorySettings from "./HistorySettings";
 import { store, useShared } from "./store";
 import { disks, gpus, machine } from "./model";
 import { listCopy } from "./tableActions";
+import type { TypeGrouping } from "./Processes";
 import { aiCommand, aiConfig, aiPrompt } from "./ai";
 import type { Motion } from "./Curve";
 import { language, translate } from "./i18n";
@@ -1056,7 +1058,7 @@ export interface Ask {
   run: () => void;
 }
 // The accelerating proxies the updater knows (argus-app config.rs, PROXY_PRESETS).
-const proxies = ["gh-proxy.com", "gh-proxy.org", "ghfast.top"];
+const proxies = ["gh-proxy.com", "gh-proxy.org"];
 // The sampling choices while minimized or in the tray (argus-app settings.rs).
 const backgroundIntervals = [500, 1000, 2000, 5000, 10000, 30000];
 // The pages a start can open on, with their navigation icons: the card wears the chosen one's.
@@ -1363,6 +1365,8 @@ export function Settings({
   onVitals,
   userGroups,
   onUserGroups,
+  typeGroups,
+  onTypeGroups,
   uiMotion,
   onUiMotion,
   onShortcuts,
@@ -1392,6 +1396,8 @@ export function Settings({
   onVitals: (mode: VitalsMode) => void;
   userGroups: UserGrouping;
   onUserGroups: (mode: UserGrouping) => void;
+  typeGroups: TypeGrouping;
+  onTypeGroups: (mode: TypeGrouping) => void;
   uiMotion: boolean;
   onShortcuts: () => void;
   onUiMotion: (on: boolean) => void;
@@ -1408,7 +1414,6 @@ export function Settings({
   onCopy: (text: string, what: string) => void;
 }) {
   const { recording, leakHints, ignoreLeak } = useShared();
-  const [ruleDraft, setRuleDraft] = useState("");
   const [values, setValues] = useState({
     autostart: false,
     tray: true,
@@ -1420,7 +1425,6 @@ export function Settings({
     autoUpdate: true,
     updateNotify: true,
     whatsNew: true,
-    star: true,
     bits: false,
     byteUnit: "traditional",
     startPage: "processes",
@@ -1541,6 +1545,23 @@ export function Settings({
               context="userGroups"
               value={userGroups}
               onChange={onUserGroups}
+              options={[
+                { value: "auto", label: "自动" },
+                { value: "on", label: "始终分组" },
+                { value: "off", label: "不分组" },
+              ]}
+            />
+          </Setting>
+          <Setting
+            icon="layers"
+            title="按类型分组进程"
+            desc="在按应用与列表视图中，把进程分为应用、后台进程与 Windows 进程。自动模式仅在按名称排序时分组。"
+          >
+            <Select
+              label="按类型分组进程"
+              context="typeGroups"
+              value={typeGroups}
+              onChange={onTypeGroups}
               options={[
                 { value: "auto", label: "自动" },
                 { value: "on", label: "始终分组" },
@@ -1887,19 +1908,10 @@ export function Settings({
           <h2>规则</h2>
           <Setting
             icon="bolt"
-            title="程序启动时自动设置优先级或效率模式"
-            desc="保存后对正在运行的进程立即生效。也可在进程列表中右键单击进程，选择“添加规则”。"
+            title="程序启动时自动应用优先级、效率模式与 CPU 核心"
+            desc="尚未添加规则。"
           >
-            <input
-              className="a-number"
-              style={{ width: 220 }}
-              placeholder="程序名，例如 chrome.exe"
-              aria-label="新规则的程序名"
-              value={ruleDraft}
-              onChange={(event) => setRuleDraft(event.target.value)}
-            />
-            {/* Inert while empty, as the app's, without dimming. */}
-            <Button onClick={() => ruleDraft.trim() && onSay("演示窗口不会保存规则。")}>添加</Button>
+            <Button onClick={() => onSay("演示窗口不会保存规则。")}>管理规则…</Button>
           </Setting>
         </section>
         <section>
@@ -1931,7 +1943,7 @@ export function Settings({
               ]}
             />
           </Setting>
-          <Setting icon="globe" title="下载线路" desc="加速代理由第三方提供，可获知本机的 IP 地址及所下载的文件；安装包须通过签名与版本号校验。">
+          <Setting icon="globe" title="下载线路" desc={values.route === "official" ? "仅从 Argus 官方镜像获取更新。镜像不可用时，请稍后重试或更换线路。" : "加速代理由第三方提供，可获知本机的 IP 地址及所下载的文件；安装包须通过签名与版本号校验。"}>
             <Select
               label="下载线路"
               value={values.route}
@@ -1939,11 +1951,12 @@ export function Settings({
               options={[
                 { value: "auto", label: "自动（GitHub、官方镜像、加速代理）" },
                 { value: "direct", label: "仅连接 GitHub" },
+                { value: "official", label: "仅使用官方镜像" },
                 { value: "proxy", label: "仅使用加速代理" },
               ]}
             />
           </Setting>
-          {values.route !== "direct" && (
+          {(values.route === "auto" || values.route === "proxy") && (
             <Setting
               icon="transfer"
               title="加速代理"
@@ -1957,7 +1970,7 @@ export function Settings({
               />
             </Setting>
           )}
-          {values.route !== "direct" && values.proxy === "custom" && (
+          {(values.route === "auto" || values.route === "proxy") && values.proxy === "custom" && (
             <Setting icon="globe" title="自定义代理" desc="添加在 GitHub 地址之前的前缀，须使用 https，例如 https://example.com/。">
               <input
                 className="a-number"
@@ -1972,9 +1985,6 @@ export function Settings({
               <Button disabled={!customProxy.trim()}>保存</Button>
             </Setting>
           )}
-          <Setting icon="star" title="Star 提醒" desc="每天在窗口右下角提醒一次，邀请在 GitHub 上为 Argus 点亮 Star。">
-            <Switch state label="Star 提醒" checked={values.star} onChange={(v) => set("star", v)} />
-          </Setting>
         </section>
     </SectionPage>
   );
@@ -2160,7 +2170,7 @@ export function About({
         <div className="a-community">
           {(
             [
-              ["chat", "QQ 群", "453803497", "453803497", "复制群号", "群号", "加入 QQ 群", "https://qm.qq.com/q/97YqJAQRNK"],
+              ["chat", "QQ 群", qq.group, qq.group, "复制群号", "群号", "加入 QQ 群", qq.url],
               ["discussion", "官方 Discord 服务器", "discord.gg/DUJzvrTNDq", "https://discord.gg/DUJzvrTNDq", "复制链接", "Discord 邀请链接", "加入服务器", "https://discord.gg/DUJzvrTNDq"],
               ["channel", "Telegram 频道", "t.me/argustask", "https://t.me/argustask", "复制链接", "频道链接", "加入频道", "https://t.me/argustask"],
             ] as [UiIcon, string, string, string, string, string, string, string][]

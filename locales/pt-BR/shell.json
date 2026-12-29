@@ -45,6 +45,7 @@
     "runTask": "Executar nova tarefa…",
     "fileLock": "Encontrar processos usando um arquivo…",
     "fileLockDetail": "Ou arraste arquivos",
+    "rules": "Regras de processos…",
     "exportCsv": "Exportar página atual como CSV…",
     "csvFile": "Arquivos CSV",
     "csvSaved": "Arquivo CSV exportado.",
@@ -68,7 +69,19 @@
   "search": {
     "processes": "Pesquisar nome, PID, caminho ou serviço",
     "short": "Pesquisar",
-    "clear": "Limpar pesquisa"
+    "clear": "Limpar pesquisa",
+    "suggest": {
+      "fields": "Campos de filtro",
+      "values": "Valores para {field}:",
+      "hint": "Espaço para E, | para OU · Tab para completar",
+      "window": "Título da janela",
+      "user": "Usuário",
+      "port": "Porta local ou remota",
+      "address": "Endereço local ou remoto",
+      "account": "Conta de logon",
+      "entry": "Nome da entrada",
+      "frozen": "Congelado"
+    }
   },
   "viewMode": {
     "apps": {
@@ -90,6 +103,10 @@
     "cached": "Em cache",
     "pagedPool": "Pool paginado",
     "uptime": "Tempo de atividade",
+    "boot": "Inicialização do sistema",
+    "availableMemory": "Memória disponível",
+    "dedicated": "Memória dedicada da GPU",
+    "runtime": "Autonomia restante",
     "orderHeld": "Ordenação pausada",
     "orderHeldHint": "O ponteiro está sobre a lista de processos: as linhas mantêm sua posição enquanto os valores são atualizados, e serão reordenadas quando o ponteiro sair da lista.",
     "paused": "Atualizações pausadas",
@@ -103,7 +120,6 @@
     "body": "O Argus é gratuito e de código aberto. Uma estrela no GitHub ajuda mais pessoas a encontrá-lo e incentiva o desenvolvimento contínuo.",
     "open": "Dar estrela no GitHub",
     "quiet": "Não lembrar novamente",
-    "off": "Lembrete de estrela desativado. Ele pode ser reativado em Configurações.",
     "settings": "Abrir Configurações"
   },
   "portable": {

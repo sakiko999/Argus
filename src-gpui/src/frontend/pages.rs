@@ -13,7 +13,7 @@ pub(super) use about::UpdateCheck;
 use argus_view_logic::fonts::FontRole;
 pub(super) use details::{cpu_time, date_time};
 use gpui_kit::component::ActiveTheme;
-pub(super) use settings::AdapterListing;
+pub(super) use settings::{AdapterListing, FontTarget, PluginPanel};
 impl Desktop {
     pub(in crate::frontend) fn page_content(
         &mut self,
@@ -24,13 +24,13 @@ impl Desktop {
             self.perf.history.release_detached();
             self.perf.history_parked.release_detached();
         }
-        // The taskbar name box is the components page's: another page (a
-        // key can switch with it open) leaves the name as it was.
-        if self.nav.page != Page::Components {
-            self.monitors.naming = None;
+        // The process page comes back with its details pane as it is then.
+        if self.nav.page != Page::Processes {
+            self.charts.pane_fade.leave(&self.charts.live_motions);
         }
         match self.nav.page {
             Page::Processes => {
+                self.process.details_width.advance(window, cx);
                 if self.snapshot.is_none() {
                     return div()
                         .flex_1()
@@ -41,13 +41,6 @@ impl Desktop {
                         .into_any_element();
                 }
                 let vitals = self.vitals_band(window, cx);
-                let table = self.table_view(window, cx);
-                // The pane follows its handle without easing while dragged.
-                let dragging = self
-                    .nav
-                    .drag
-                    .as_ref()
-                    .is_some_and(|drag| drag.0 == "details");
                 // A hidden pane shown for one row (`details_peek`) is done
                 // with once that row is no longer selected: selecting it
                 // again later keeps the pane hidden.
@@ -56,79 +49,80 @@ impl Desktop {
                 {
                     self.process.details_peek = None;
                 }
-                let target = if self.details_shown() {
+                // The pane fades where it is and nothing slides. Meanwhile the
+                // list runs on under it, and shows there as much as the pane
+                // has faded: neither edge moves, and no part of the window is
+                // empty or changes at once. The columns keep the widths they
+                // have beside the pane until it is gone (`table_view`), so
+                // that a selection that comes back sooner finds them in place.
+                let width = if self.details_present(cx) {
                     px(self.details_display_width(window))
                 } else {
                     px(0.)
                 };
-                let width = gpui_kit::base::motion::transition(
-                    "details-width",
-                    target,
-                    if dragging {
-                        gpui_kit::base::motion::Transition::new(Duration::ZERO)
-                    } else if target == px(0.) && self.process.details_hold.is_some() {
-                        // Move on the first frame, gently enough for a second
-                        // press to reverse the same transition near its start.
-                        theme::fluent(220, details::close_progress)
+                // After the pane: the columns share the room it leaves them.
+                let table = self.table_view(window, cx);
+                let pane = (width > px(0.)).then(|| self.details_pane(width, cx));
+                let (fade, motions) = (&self.charts.pane_fade, &self.charts.live_motions);
+                let under = fade.crossing(motions);
+                let list = div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .bottom_0()
+                    .right(if under { px(0.) } else { width })
+                    .child(table);
+                // Drawn here rather than in the table, at the list's edge:
+                // the bar, and under it the list's groups beside it. While
+                // the pane fades, they also go or come at the edge beside it.
+                let mut edges: Vec<AnyElement> = Vec::new();
+                let rail = self.table_group_rail();
+                let bar = self.table_scrollbar(cx);
+                let list = if under {
+                    let beside = if gpui_kit::gpui::is_right_to_left_interface() {
+                        width
                     } else {
-                        theme::transition()
-                    },
-                    window,
-                    cx,
-                );
-                // While the pane eases to another width (opening, closing, a key
-                // step), the list keeps the whole card and is only drawn narrower,
-                // and the pane keeps its final place and is drawn moved (details.rs):
-                // both replay their last paint instead of laying out their rows
-                // again every frame, and settle at the end.
-                let sliding = (width - target).abs() > px(0.01);
-                // Keep the same visual offset through an in-flight reversal.
-                if !sliding
-                    || width <= px(0.5)
-                    || (target > px(0.)
-                        && self.process_focus() != self.process.closing_details.as_deref())
-                {
-                    self.process.closing_details = None;
-                }
-                let (reserved, hidden) = if sliding {
-                    (px(0.), width)
+                        -width
+                    };
+                    let beside = |part: AnyElement| {
+                        let part = shift::shifted(part, point(beside, px(0.)), 1.);
+                        fade.draw_pane(part, motions)
+                    };
+                    edges.extend(self.table_group_rail().map(beside));
+                    edges.extend(
+                        self.table_scrollbar(cx)
+                            .map(|bar| bar.named("table-scrollbar-beside"))
+                            .map(|bar| beside(bar.into_any_element())),
+                    );
+                    edges.extend(rail.map(|rail| fade.draw_under(rail)));
+                    edges.extend(bar.map(|bar| fade.draw_under(bar)));
+                    if self.shows_treemap() {
+                        let tiles = div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .bottom_0()
+                            .right(width)
+                            .child(self.treemap_beside(width, window, cx));
+                        edges.push(fade.draw_pane(tiles, motions));
+                        // The two widths make up for each other all over: the
+                        // blocks let the card through, and twice the same one
+                        // would be darker than once.
+                        fade.draw_under(list)
+                    } else {
+                        if let Some([own, beside]) = self.table_columns_scrollbars(width, cx) {
+                            edges.push(fade.draw_under(own));
+                            edges.push(fade.draw_pane(beside, motions));
+                        }
+                        shift::live_end(list, fade.under(), width).into_any_element()
+                    }
                 } else {
-                    (width, px(0.))
+                    edges.extend(rail);
+                    edges.extend(bar.map(|bar| bar.into_any_element()));
+                    list.into_any_element()
                 };
-                let details = (width > px(0.5)).then(|| {
-                    (
-                        div()
-                            .w(width)
-                            .h_full()
-                            .flex_shrink_0()
-                            .when(self.process.closing_details.is_some(), |d| {
-                                d.border_l_1().border_color(self.nav.palette.stroke)
-                            }),
-                        self.details_pane(width, window, cx),
-                    )
-                });
-                let (spacer, pane) = details.unzip();
-                let list = super::shift::clipped(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .bottom_0()
-                        .right(reserved)
-                        .child(table),
-                    px(0.),
-                    hidden,
-                );
-                // Drawn here rather than in the table, at the edge the list
-                // shows: the bar, and under it the list's groups beside it.
-                let bar = self
-                    .table_scrollbar(cx)
-                    .map(|bar| super::shift::shifted(bar, point(-hidden, px(0.)), 1.));
-                let rail = self
-                    .table_group_rail()
-                    .map(|rail| super::shift::shifted(rail, point(-hidden, px(0.)), 1.));
                 // A search narrows the list: an accent ring around it says so at a glance.
-                let filtered = self.process.searching();
+                let filtered = self.process.searching_in(self.nav.page);
                 let accent = self.nav.palette.accent;
                 div()
                     .relative()
@@ -200,12 +194,11 @@ impl Desktop {
                                                 )
                                             }),
                                     )
-                                    .children(spacer)
-                                    .children(pane)
-                                    .children(rail)
-                                    .children(bar),
+                                    .children(edges)
+                                    .children(pane),
                             ),
                     )
+                    .child(self.vitals_splitter(window, cx))
                     .into_any_element()
             }
             Page::Performance => self.performance_view(window, cx),
@@ -360,6 +353,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         if self.set_history_page(next) && self.nav.page == Page::History {
+            // The process list goes, or comes anew, without a word of the pointer.
+            self.table_chrome.pointer_in_table = false;
             self.release_hidden_input_focus(window, cx);
             self.load_history(window, cx);
         }
@@ -455,7 +450,7 @@ impl Desktop {
         if let Some(process) = found {
             self.act(FrontendAction::CloseOverlay, window, cx);
             self.act(FrontendAction::Page(Page::Processes), window, cx);
-            self.reveal(&process, window, cx);
+            self.locate_process(&process, value["selectOnly"] != true, window, cx);
         } else {
             self.notify_toast(
                 widgets::ToastKind::Info,
@@ -529,6 +524,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         self.clear_section_search("settings", window, cx);
+        self.nav.located = None;
         if let Some(index) = settings::SECTIONS.iter().position(|s| *s == section) {
             self.nav.settings_rail.open_at(index);
         }
@@ -580,6 +576,10 @@ impl Desktop {
                 // Turned off under the pointer: the rows re-sort at once.
                 if self.nav.page == Page::Processes {
                     self.rebuild_rows(self.holds_order(), cx);
+                } else if self.nav.page == Page::Startup {
+                    self.schedule_startup_order(Duration::ZERO, cx);
+                } else if self.nav.page == Page::History {
+                    self.history_table_redraw(window, cx);
                 }
                 cx.notify();
                 return;
@@ -596,6 +596,13 @@ impl Desktop {
             model::USER_GROUPING => {
                 self.prefs
                     .set(key, model::UserGrouping::parse(&value).key());
+                self.rebuild_rows(false, cx);
+                cx.notify();
+                return;
+            }
+            model::TYPE_GROUPING => {
+                self.prefs
+                    .set(key, model::TypeGrouping::parse(&value).key());
                 self.rebuild_rows(false, cx);
                 cx.notify();
                 return;
@@ -661,6 +668,8 @@ impl Desktop {
                 window.defer(cx, move |window, cx| {
                     appearance::apply_scale(scale, window, cx)
                 });
+                self.restyle_rules(cx);
+                self.restyle_editor(cx);
                 cx.notify();
                 return;
             }
@@ -708,17 +717,16 @@ impl Desktop {
                 return;
             }
             DISK_RAW_HEX => self.perf.disk_raw_hex = value.as_bool().unwrap_or(false),
-            star::REMIND => {
-                // Turned off while its card shows: the card leaves.
-                if value.as_bool() == Some(false) {
-                    self.dismiss_star();
-                }
-            }
             "navPosition" => self.nav.nav_top = value.as_str() != Some("side"),
-            "navExpanded" => self.nav.nav_expanded = value.as_bool().unwrap_or(false),
+            "navExpanded" => self
+                .nav
+                .side_nav
+                .set_expanded(value.as_bool().unwrap_or(false)),
             "historyRange" => {
                 if let Some(id) = value.as_str() {
                     self.history_range_preference(id, window, cx);
+                    self.prefs.set(key, value);
+                    return;
                 }
             }
             "updateCheck" | "updateChannel" | "updateRoute" | "updateProxy" => {
@@ -757,6 +765,17 @@ impl Desktop {
     pub(in crate::frontend) fn reveal(
         &mut self,
         process: &argus_core::ProcessRow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.locate_process(process, true, window, cx);
+    }
+
+    /// A status alert selects the row without forcing a closed pane open.
+    fn locate_process(
+        &mut self,
+        process: &argus_core::ProcessRow,
+        show_details: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -847,11 +866,15 @@ impl Desktop {
             })
         {
             let key = row.key.clone();
-            self.reveal_details(&key);
+            if show_details {
+                self.reveal_details(&key);
+            }
             self.act(FrontendAction::Select(key), window, cx);
             return;
         }
-        self.reveal_details(&identity);
+        if show_details {
+            self.reveal_details(&identity);
+        }
         self.act(FrontendAction::Select(identity.clone()), window, cx);
         // In the middle of the list, clear of the headings held at its top;
         // a row that shows already stays where it is.

@@ -1,11 +1,13 @@
 //! Translates structured core and service errors into localized UI strings at
 //! the host/frontend boundary.
 
+use argus_app::plugins::PluginFailure;
 use argus_app::settings::transfer::{TransferError, TransferOp};
 use argus_core::actions::ActionError;
 use argus_core::filelock::RestartManagerError;
 use argus_core::handles::{HandleFailure, HandleScanIssue};
 use argus_core::{os_message, tr};
+use argus_plugin::PluginError;
 use argus_service::taskmgr::{self, Cause, ConflictDebugger, ConflictKind, TaskmgrDetail};
 use argus_service::{AdminError, DriverError, ForeignDriverReason, ServiceIssue, UnsafeReason};
 
@@ -28,6 +30,41 @@ pub(crate) fn format_handle_scan_issue(issue: &HandleScanIssue) -> String {
         HandleScanIssue::UnresolvedName => tr!("core.handles.unresolvedName"),
         HandleScanIssue::UnknownTable => tr!("core.handles.unknownTable"),
         HandleScanIssue::UnknownFileType => tr!("core.handles.unknownFileType"),
+    }
+}
+
+/// Why a language plugin cannot be used, added or removed. Nothing of the
+/// plugin's own text is in it.
+pub(crate) fn plugin_failure(failure: &PluginFailure) -> String {
+    let invalid = |error: &PluginError| match error {
+        PluginError::TooLarge => tr!("settings.plugins.error.tooLarge"),
+        PluginError::NotUtf8 | PluginError::ByteOrderMark => {
+            tr!("settings.plugins.error.encoding")
+        }
+        PluginError::Malformed { line, column } => {
+            tr!(
+                "settings.plugins.error.malformed",
+                line = line,
+                column = column
+            )
+        }
+        PluginError::UnknownFormat => tr!("settings.plugins.error.newer"),
+        PluginError::UnknownKind => tr!("settings.plugins.error.kind"),
+        PluginError::Field(field) => {
+            tr!("settings.plugins.error.field", field = field.name())
+        }
+        PluginError::TooManyTexts => tr!("settings.plugins.error.tooMany"),
+        PluginError::DuplicateKey => tr!("settings.plugins.error.duplicate"),
+    };
+    match failure {
+        PluginFailure::Invalid(error) => invalid(error),
+        PluginFailure::Missing => tr!("settings.plugins.error.missing"),
+        PluginFailure::Full => tr!(
+            "settings.plugins.error.full",
+            most = argus_app::plugins::MAX_PLUGINS
+        ),
+        PluginFailure::Linked => tr!("settings.plugins.error.linked"),
+        PluginFailure::Io(error) => os_message::io_error(error),
     }
 }
 
@@ -223,6 +260,7 @@ pub(crate) fn format_service_issue(issue: &ServiceIssue) -> String {
         ),
         ServiceIssue::OtherOwner => tr!("service.otherOwner"),
         ServiceIssue::Incompatible => tr!("service.incompatible"),
+        ServiceIssue::ClientMismatch => tr!("service.clientMismatch"),
         ServiceIssue::ForeignService => tr!("service.foreignService"),
         ServiceIssue::TaskManagerActive => tr!("service.taskManagerActive"),
         ServiceIssue::TaskManagerConflict => tr!("service.taskManagerConflict"),
@@ -590,7 +628,7 @@ pub(crate) fn service_issue_help(issue: &ServiceIssue) -> Option<Help> {
             other_owner: false, ..
         }
         | ServiceIssue::DamagedOwner => Some(Help::ServiceDamaged),
-        ServiceIssue::Incompatible => Some(Help::ServiceUpdate),
+        ServiceIssue::Incompatible | ServiceIssue::ClientMismatch => Some(Help::ServiceUpdate),
         ServiceIssue::ForeignService => Some(Help::ForeignService),
         ServiceIssue::TaskManagerConflict => Some(Help::TaskmgrConflict),
         ServiceIssue::AdminOutdated => Some(Help::AdminRepair),

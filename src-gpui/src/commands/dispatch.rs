@@ -3,7 +3,7 @@
 //! replies themselves are in `app_command`, which names nothing here.
 
 use crate::app_command::{
-    AppCommand, AppReply, BatchItemResult, BatchItemValue, BatchOperation, BatchReply,
+    AppCommand, AppReply, BatchItemResult, BatchItemValue, BatchOperation, BatchReply, CoreReply,
     HostActionError,
 };
 use crate::commands;
@@ -38,6 +38,14 @@ pub fn execute_on_main(host: &Host, command: AppCommand) -> OnMain {
                 reply: Ok(AppReply::Settings(view)),
                 unsaved,
                 command: "set_language",
+            }
+        }
+        AppCommand::SetLanguagePlugin { id } => {
+            let (view, unsaved) = commands::set_language_plugin(host, id);
+            OnMain::Saving {
+                reply: Ok(AppReply::Settings(view)),
+                unsaved,
+                command: "set_language_plugin",
             }
         }
         AppCommand::SetTheme { theme } => {
@@ -92,6 +100,7 @@ pub fn execute(host: &Host, command: AppCommand) -> Result<AppReply, HostActionE
     let dir = host.history_dir();
     match command {
         command @ (AppCommand::SetLanguage { .. }
+        | AppCommand::SetLanguagePlugin { .. }
         | AppCommand::SetTheme { .. }
         | AppCommand::SetHotkey { .. }
         | AppCommand::SetHotkeyEnabled { .. }) => execute_on_main(host, command).complete(host),
@@ -149,6 +158,9 @@ pub fn execute(host: &Host, command: AppCommand) -> Result<AppReply, HostActionE
         AppCommand::InspectProcess(request) => Ok(AppReply::Inspection(
             argus_service::inspector::query(request),
         )),
+        AppCommand::SmuTableSample => Ok(AppReply::SmuTableSample(Box::new(
+            argus_service::smu_table_sample(),
+        ))),
         AppCommand::DiskDetails { index } => Ok(AppReply::DiskDetails(Box::new(
             commands::disk_details(index),
         ))),
@@ -358,8 +370,11 @@ pub fn execute(host: &Host, command: AppCommand) -> Result<AppReply, HostActionE
         } => Ok(AppReply::Settings(commands::set_update_settings(
             host, check, channel, route, proxy,
         )?)),
-        AppCommand::OpenReleasePage { version } => {
-            commands::open_release_page(version)?;
+        AppCommand::OpenReleasePage {
+            version,
+            portable_download,
+        } => {
+            commands::open_release_page(host, version, portable_download)?;
             Ok(AppReply::Unit)
         }
         AppCommand::OpenSensorDriverPage => {
@@ -380,6 +395,10 @@ pub fn execute(host: &Host, command: AppCommand) -> Result<AppReply, HostActionE
         }
         AppCommand::OpenProjectPage { page } => {
             commands::open_project_page(page)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenHardwareIssue { title, code } => {
+            commands::open_hardware_issue(&title, &code)?;
             Ok(AppReply::Unit)
         }
         AppCommand::OpenHelp { help } => {
@@ -481,6 +500,14 @@ pub fn execute(host: &Host, command: AppCommand) -> Result<AppReply, HostActionE
             commands::finish_config_import(host, *previous_settings, prefs_write)?;
             Ok(AppReply::Unit)
         }
+        AppCommand::SetCores(request) => {
+            let results = request
+                .edits
+                .iter()
+                .map(|edit| commands::set_cores(app, edit.pid, edit.create_time, &edit.change))
+                .collect();
+            Ok(AppReply::Cores(CoreReply { request, results }))
+        }
         AppCommand::ProcessBatch(batch) => {
             let command_name = batch.operation.command_name().to_owned();
             let results = batch
@@ -519,10 +546,6 @@ pub fn execute(host: &Host, command: AppCommand) -> Result<AppReply, HostActionE
                                 *priority,
                             )
                             .map(|()| BatchItemValue::Done)
-                        }
-                        BatchOperation::SetCpuSets(sets) => {
-                            commands::set_cpu_sets(app, target.pid, target.create_time, *sets)
-                                .map(|()| BatchItemValue::Done)
                         }
                         BatchOperation::SetSuspended(suspend) => {
                             commands::set_suspended(app, target.pid, target.create_time, *suspend)

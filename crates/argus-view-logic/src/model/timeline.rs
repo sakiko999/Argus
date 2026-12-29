@@ -48,6 +48,7 @@ pub enum SeriesKey {
     TotalsDisk,
     TotalsNetwork,
     TotalsGpu,
+    TotalsNpu,
     TotalsBatteryPower,
     CpuTemperature,
     /// The hottest memory module's.
@@ -143,6 +144,7 @@ impl SeriesKey {
             "totals.disk" => Some(Self::TotalsDisk),
             "totals.network" => Some(Self::TotalsNetwork),
             "totals.gpu" => Some(Self::TotalsGpu),
+            "totals.npu" => Some(Self::TotalsNpu),
             "totals.batteryPower" => Some(Self::TotalsBatteryPower),
             "derived.cpuTemperature" => Some(Self::CpuTemperature),
             "derived.memoryTemperature" => Some(Self::MemoryTemperature),
@@ -280,6 +282,23 @@ pub struct Timeline {
     tick: u64,
 }
 
+/// Grouping inputs tracked per process; any change triggers an `AppKeys`
+/// recomputation for the timeline.
+#[derive(Default, PartialEq, Eq)]
+struct ProcessOrigin {
+    path_len: usize,
+    has_web_view: bool,
+    web_view_host: Option<(u32, argus_core::ProcessBirthMs)>,
+    has_app_id: bool,
+    has_package: bool,
+    package_apps: Option<u16>,
+    in_apps: bool,
+    detaches_from_parent: bool,
+    console_host_pid: Option<u32>,
+    windows_core: bool,
+    non_aggregatable: bool,
+}
+
 /// Rolling CPU and memory of one process or app, aligned with the end of `Timeline::times`.
 #[derive(Default)]
 pub(super) struct Usage {
@@ -287,10 +306,10 @@ pub(super) struct Usage {
     cpu: VecDeque<f64>,
     mem: VecDeque<f64>,
     /// The app row a process belongs to (`AppKeys`), worked out again when
-    /// processes start or exit or their path, WebView, package, window or
-    /// core-system status changes (`origin`).
+    /// processes start or exit or their path, WebView, package, manifest app
+    /// count, window, fixed-isolation or core-system status changes (`origin`).
     app: Option<String>,
-    origin: (usize, bool, bool, bool, bool, bool),
+    origin: ProcessOrigin,
     tick: u64,
     /// A process's session, which it keeps for life.
     session: Option<u32>,
@@ -622,6 +641,14 @@ impl Timeline {
                 }
             }
         }
+        if let Some(v) = hw
+            .npus
+            .iter()
+            .filter_map(|n| finite_opt(n.util))
+            .reduce(f64::max)
+        {
+            push_some(SeriesKey::TotalsNpu, v);
+        }
         for npu in &hw.npus {
             if let Some(v) = finite_opt(npu.util) {
                 push_some(SeriesKey::NpuUtil(npu.id.clone()), v);
@@ -734,14 +761,22 @@ impl Timeline {
             if fresh {
                 usage.session = Some(p.session_id);
             }
-            let origin = (
-                p.path.as_deref().map_or(0, str::len),
-                p.web_view.is_none(),
-                p.app_id.is_none(),
-                p.package.is_none(),
-                p.in_apps(),
-                p.windows_core,
-            );
+            let origin = ProcessOrigin {
+                path_len: p.path.as_deref().map_or(0, str::len),
+                has_web_view: p.web_view.is_some(),
+                web_view_host: p
+                    .web_view
+                    .as_deref()
+                    .and_then(|w| w.host_pid.zip(w.host_create_time)),
+                has_app_id: p.app_id.is_some(),
+                has_package: p.package.is_some(),
+                package_apps: p.package_apps,
+                in_apps: p.in_apps(),
+                detaches_from_parent: p.detaches_from_parent(),
+                console_host_pid: p.console_host_pid,
+                windows_core: p.windows_core,
+                non_aggregatable: p.is_non_aggregatable(),
+            };
             if fresh || usage.origin != origin {
                 usage.origin = origin;
                 regroup = true;

@@ -28,6 +28,9 @@ use crate::nt::NtPowerInformation;
 #[cfg(windows)]
 use crate::util::AlignedBuf;
 
+mod caches;
+pub use caches::L3Cache;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CpuInfo {
@@ -55,6 +58,9 @@ pub struct CpuInfo {
     pub l1: u64,
     pub l2: u64,
     pub l3: u64,
+    /// The level-3 caches one by one, in the order of their first processor;
+    /// `CpuThread::l3` counts in it.
+    pub l3_caches: Vec<L3Cache>,
     /// Hardware virtualization enabled in firmware.
     pub virtualization: bool,
     /// Dense logical-processor order, sorted by (group, processor).
@@ -85,6 +91,7 @@ struct CpuInfoWire {
     l1: u64,
     l2: u64,
     l3: u64,
+    l3_caches: Vec<L3Cache>,
     virtualization: bool,
     threads: Vec<CpuThread>,
 }
@@ -118,6 +125,7 @@ impl<'de> serde::Deserialize<'de> for CpuInfo {
             l1: w.l1,
             l2: w.l2,
             l3: w.l3,
+            l3_caches: w.l3_caches,
             virtualization: w.virtualization,
             threads: w.threads,
             counter_threads: BTreeMap::new(),
@@ -136,6 +144,8 @@ pub struct CpuThread {
     pub efficient: bool,
     /// A low-power efficiency core (Intel LP E-core); also `efficient`.
     pub low_power: bool,
+    /// The level-3 cache serving it, counted in `CpuInfo::l3_caches`.
+    pub l3: Option<u16>,
 }
 
 #[cfg(any(windows, test))]
@@ -175,22 +185,28 @@ fn core_kinds(intel: bool, classes: &[u8], l3: &[bool]) -> Vec<CoreKind> {
         .collect()
 }
 
-/// Called on a short-lived worker so changing its processor group leaves the
-/// caller's affinity intact, including a default affinity spanning groups.
+/// Moves the calling thread to one processor, for CPUID answers that are that
+/// processor's own. Called on a short-lived worker so changing its processor
+/// group leaves the caller's affinity intact, including a default affinity
+/// spanning groups.
 #[cfg(all(windows, target_arch = "x86_64"))]
-fn intel_core_type(thread: &CpuThread) -> Option<u8> {
-    use std::arch::x86_64::{__cpuid, __cpuid_count};
+fn move_to(thread: &CpuThread) -> Option<()> {
     use windows::Win32::System::Threading::{GetCurrentThread, SetThreadGroupAffinity};
     let affinity = GROUP_AFFINITY {
         Group: thread.group,
         Mask: 1usize << thread.processor,
         ..Default::default()
     };
-    if let Err(error) = unsafe { SetThreadGroupAffinity(GetCurrentThread(), &affinity, None) }.ok()
-    {
-        crate::diagnostics::windows_failure("cpu.topology.affinity", &error);
-        return None;
-    }
+    unsafe { SetThreadGroupAffinity(GetCurrentThread(), &affinity, None) }
+        .ok()
+        .inspect_err(|error| crate::diagnostics::windows_failure("cpu.topology.affinity", error))
+        .ok()
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn intel_core_type(thread: &CpuThread) -> Option<u8> {
+    use std::arch::x86_64::{__cpuid, __cpuid_count};
+    move_to(thread)?;
     (__cpuid(0).eax >= 0x1a).then(|| (__cpuid_count(0x1a, 0).eax >> 24) as u8)
 }
 
@@ -312,10 +328,7 @@ impl CpuInfo {
 const CPU_KEY: PCWSTR = w!(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
 
 #[cfg(any(windows, test))]
-fn virtualization_enabled(firmware: bool, present: bool, leaf: impl Fn(u32) -> [u32; 4]) -> bool {
-    if firmware {
-        return true;
-    }
+fn is_hyperv_root_partition(present: bool, leaf: impl Fn(u32) -> [u32; 4]) -> bool {
     // Hyper-V consumes the extensions in its root partition, where Windows
     // can report PF_VIRT_FIRMWARE_ENABLED as false. The Hv#1 interface's
     // CreatePartitions privilege distinguishes that host from ordinary guests.
@@ -325,17 +338,18 @@ fn virtualization_enabled(firmware: bool, present: bool, leaf: impl Fn(u32) -> [
         && leaf(0x4000_0003)[1] & 1 != 0
 }
 
+#[cfg(test)]
+fn virtualization_enabled(firmware: bool, present: bool, leaf: impl Fn(u32) -> [u32; 4]) -> bool {
+    firmware || is_hyperv_root_partition(present, leaf)
+}
+
 #[cfg(windows)]
-fn detect_virtualization() -> bool {
-    let firmware = unsafe { IsProcessorFeaturePresent(PF_VIRT_FIRMWARE_ENABLED) }.as_bool();
-    if firmware {
-        return true;
-    }
+pub(super) fn is_hyperv_root() -> bool {
     #[cfg(target_arch = "x86_64")]
     {
         use std::arch::x86_64::__cpuid;
         let present = __cpuid(1).ecx & (1 << 31) != 0;
-        virtualization_enabled(false, present, |id| {
+        is_hyperv_root_partition(present, |id| {
             let r = __cpuid(id);
             [r.eax, r.ebx, r.ecx, r.edx]
         })
@@ -358,12 +372,58 @@ fn detect_virtualization() -> bool {
             )
         };
         let present = status.0 >= 0 && returned == size_of_val(&details) as u32;
-        virtualization_enabled(false, present, |id| {
+        is_hyperv_root_partition(present, |id| {
             details
                 .get(id.wrapping_sub(0x4000_0000) as usize)
                 .copied()
                 .unwrap_or_default()
         })
+    }
+}
+
+#[cfg(windows)]
+fn detect_virtualization() -> bool {
+    unsafe { IsProcessorFeaturePresent(PF_VIRT_FIRMWARE_ENABLED) }.as_bool() || is_hyperv_root()
+}
+
+/// Whether the processor advertises an invariant (constant-rate) TSC.
+#[cfg(windows)]
+pub(super) fn invariant_tsc() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::__cpuid;
+        __cpuid(0x8000_0000).eax >= 0x8000_0007 && (__cpuid(0x8000_0007).edx & (1 << 8)) != 0
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
+}
+
+#[cfg(any(all(windows, target_arch = "x86_64"), test))]
+fn tsc_mhz_from_cpuid15(den: u32, num: u32, crystal_hz: u32) -> Option<f64> {
+    if den == 0 || num == 0 || crystal_hz == 0 {
+        return None;
+    }
+    let mhz = f64::from(crystal_hz) * f64::from(num) / f64::from(den) / 1_000_000.0;
+    (mhz.is_finite() && (100.0..=12_000.0).contains(&mhz)).then_some(mhz)
+}
+
+/// Exact invariant TSC frequency in MHz from CPUID leaf 0x15 when available.
+#[cfg(windows)]
+pub(super) fn cpuid_tsc_mhz() -> Option<f64> {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::__cpuid;
+        if __cpuid(0).eax < 0x15 {
+            return None;
+        }
+        let r = __cpuid(0x15);
+        tsc_mhz_from_cpuid15(r.eax, r.ebx, r.ecx)
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        None
     }
 }
 
@@ -412,8 +472,7 @@ pub fn cpu_info() -> CpuInfo {
     }
 
     let mut core_classes = Vec::new();
-    // (group, mask) of the processors each L3 cache serves
-    let mut l3_masks: Vec<(u16, usize)> = Vec::new();
+    let mut l3_caches = Vec::new();
     let mut numa_masks = BTreeMap::<(u32, u16), usize>::new();
     let mut offset = 0usize;
     let total_len = (len as usize).min(buf.len());
@@ -500,9 +559,13 @@ pub fn cpu_info() -> CpuInfo {
                 if cache.Level == 3 {
                     let masks_ptr =
                         unsafe { std::ptr::addr_of!((*cache_ptr).Anonymous.GroupMasks) }.cast();
-                    for m in masks_in_record(masks_ptr, cache.GroupCount, 1) {
-                        l3_masks.push((m.Group, m.Mask));
-                    }
+                    l3_caches.push(caches::Listed {
+                        bytes: size,
+                        masks: masks_in_record(masks_ptr, cache.GroupCount, 1)
+                            .iter()
+                            .map(|m| (m.Group, m.Mask))
+                            .collect(),
+                    });
                 }
             }
             _ => {}
@@ -510,18 +573,20 @@ pub fn cpu_info() -> CpuInfo {
         offset += rec_size;
     }
 
-    let mut served = vec![false; core_classes.len()];
-    for thread in &info.threads {
-        if l3_masks
-            .iter()
-            .any(|(g, mask)| *g == thread.group && mask & (1usize << thread.processor) != 0)
-        {
-            served[thread.core as usize] = true;
-        }
-    }
-    info.classify_cores(core_classes, &served, intel_core_type);
     info.threads
         .sort_unstable_by_key(|t| (t.group, t.processor));
+    info.l3_caches = caches::assign(&mut info.threads, &l3_caches);
+    caches::mark_ccds(
+        &mut info.l3_caches,
+        &info.threads,
+        (&info.vendor, info.family, info.model),
+        caches::amd_die,
+    );
+    let mut served = vec![false; core_classes.len()];
+    for thread in info.threads.iter().filter(|t| t.l3.is_some()) {
+        served[thread.core as usize] = true;
+    }
+    info.classify_cores(core_classes, &served, intel_core_type);
     info.index_numa_threads(numa_masks);
     info
 }
@@ -1144,5 +1209,18 @@ mod tests {
             );
         }
         assert_eq!(select_base_frequency(None, || Some(0)), (0, None));
+    }
+
+    #[test]
+    fn cpuid15_tsc_mhz_computes_and_validates_crystal_ratio() {
+        // 38.4 MHz crystal * 140 / 2 = 2688.0 MHz.
+        assert_eq!(tsc_mhz_from_cpuid15(2, 140, 38_400_000), Some(2688.0));
+        // 24.0 MHz crystal * 250 / 2 = 3000.0 MHz.
+        assert_eq!(tsc_mhz_from_cpuid15(2, 250, 24_000_000), Some(3000.0));
+        assert_eq!(tsc_mhz_from_cpuid15(0, 140, 38_400_000), None);
+        assert_eq!(tsc_mhz_from_cpuid15(2, 0, 38_400_000), None);
+        assert_eq!(tsc_mhz_from_cpuid15(2, 140, 0), None);
+        assert_eq!(tsc_mhz_from_cpuid15(1, 1, 50_000_000), None);
+        assert_eq!(tsc_mhz_from_cpuid15(1, 1000, 38_400_000), None);
     }
 }

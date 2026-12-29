@@ -12,6 +12,7 @@ mod handles;
 mod holders;
 pub mod inspector;
 mod install;
+pub mod instance;
 mod layout;
 mod network;
 mod operations;
@@ -22,6 +23,7 @@ mod pipe_server;
 pub mod platform;
 mod poller;
 pub mod portable_cleanup;
+mod process_users;
 mod protocol;
 mod registration;
 mod security;
@@ -39,13 +41,12 @@ pub use background::{MemoryCleanupRunner, NetworkClient, RuleRunner};
 pub use diagnostics::ServiceDiagnostics;
 pub use disk::DiskClient;
 pub use driver::{DriverError, ForeignDriverReason};
-pub use install::{
-    Damage, ManageServiceAction, RepairAction, ServiceState, ServiceStatus, manage, status,
-};
+pub use install::{ManageServiceAction, RepairAction, ServiceState, ServiceStatus, manage, status};
 pub use network::NetworkFrame;
+pub use process_users::process_user_names;
 pub use protocol::{Operation, Reply, RpcOperation};
 pub use sensors::{MAX_SENSOR_POLL, SensorClient};
-pub use util::{ServiceIssue, UnsafeReason, issue_for_path};
+pub use util::{Damage, ServiceIssue, UnsafeReason, issue_for_path};
 
 pub const SERVICE_NAME: &str = if cfg!(debug_assertions) {
     "ArgusPrivilegedDev"
@@ -73,7 +74,7 @@ const REFRESH_ARG: &str = "--argus-service-refresh";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 // Fork numbering, so an upstream service never shares a number with this one.
 // On a merge conflict here, keep upstream's number plus 1000.
-const PROTOCOL: u32 = 1014;
+const PROTOCOL: u32 = 1015;
 
 /// Handle service/helper modes before starting the native UI, its singleton or sampler.
 pub fn run_mode() -> Option<i32> {
@@ -151,7 +152,16 @@ fn remove_for_uninstall() -> i32 {
             {
                 0
             }
-            _ => 1,
+            // The uninstaller reads the exit code alone; a script that runs
+            // this command gets the reason too.
+            Ok(s) => {
+                eprintln!("the privileged service is still installed: {:?}", s.state);
+                1
+            }
+            Err(issue) => {
+                eprintln!("the privileged service was not removed: {issue:?}");
+                1
+            }
         },
     }
 }
@@ -247,6 +257,18 @@ impl Fallback {
 /// On-demand disk reads reuse only an already-running, authenticated service.
 /// Basic identity and NVMe data remain available without it.
 pub fn disk_details(index: u32) -> argus_core::hardware::disk_details::DiskDetails {
+    use argus_core::hardware::SupportLog;
+    use std::sync::{LazyLock, Mutex, PoisonError};
+    static SUPPORT: LazyLock<Mutex<SupportLog>> = LazyLock::new(Default::default);
+    let details = read_disk_details(index);
+    SUPPORT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .note_disk(&details);
+    details
+}
+
+fn read_disk_details(index: u32) -> argus_core::hardware::disk_details::DiskDetails {
     use argus_core::hardware::disk_details::{self, DiskQuery, DiskQueryState, DiskQueryStatus};
     let mut local = disk_details::query(index);
     if !local.needs_smart_supplement() {
@@ -273,6 +295,25 @@ pub fn disk_details(index: u32) -> argus_core::hardware::disk_details::DiskDetai
     local
 }
 
+/// Frames of a power table that is not decoded, for a support report. Asked
+/// for by the user only; it takes a second or two.
+pub fn smu_table_sample() -> argus_core::hardware::SmuTableSample {
+    use argus_core::hardware::{SmuSampleState, SmuTableSample};
+    let state = match route(Operation::SmuTableSample {}) {
+        Ok(Routed::Replied(reply)) => match *reply {
+            Reply::SmuTable(sample) => return sensors::with_candidates(*sample),
+            _ => SmuSampleState::Unavailable,
+        },
+        Ok(Routed::Absent) => SmuSampleState::ServiceUnavailable,
+        Ok(Routed::Outdated) => SmuSampleState::ServiceOutdated,
+        Err(_) => SmuSampleState::Unavailable,
+    };
+    SmuTableSample {
+        state,
+        ..Default::default()
+    }
+}
+
 /// None means no service is installed. Once connected, never retry a mutation
 /// locally: a lost reply does not tell us whether the operation already ran.
 pub fn request(operation: Operation) -> Result<Option<Reply>, ServiceIssue> {
@@ -288,7 +329,7 @@ pub fn request(operation: Operation) -> Result<Option<Reply>, ServiceIssue> {
 pub enum Routed {
     /// No service runs for this account: the host acts with its own rights.
     Absent,
-    /// The service speaks another protocol and refused the operation without
+    /// The service rejected the protocol or client image without
     /// running it: the host may act with its own rights; where those fall
     /// short, the service needs an update.
     Outdated,
@@ -302,7 +343,7 @@ pub fn route(operation: Operation) -> Result<Routed, ServiceIssue> {
     match service().request(PIPE_NAME, operation, pipe::REQUEST_TIMEOUT) {
         Ok(None) => Ok(Routed::Absent),
         Ok(Some(reply)) => Ok(Routed::Replied(Box::new(reply))),
-        Err(util::INCOMPATIBLE) => Ok(Routed::Outdated),
+        Err(util::INCOMPATIBLE | util::CLIENT_MISMATCH) => Ok(Routed::Outdated),
         Err(code) => Err(util::issue(code, install_dir.as_deref())),
     }
 }

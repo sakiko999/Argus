@@ -79,11 +79,13 @@
     },
     "cpu": {
       "label": "CPU",
-      "title": "Porcentaje de la capacidad total del procesador"
+      "title": "Porcentaje de la capacidad total del procesador",
+      "alternateTitle": "Tiempo de CPU por segundo sumado entre todos los procesadores lógicos."
     },
     "mem": {
       "label": "Memoria",
-      "title": "Conjunto de trabajo privado: memoria física utilizada solo por este proceso"
+      "title": "Conjunto de trabajo privado: memoria física utilizada solo por este proceso",
+      "alternateTitle": "El encabezado muestra el uso de memoria del sistema. Cada fila muestra el conjunto de trabajo privado como porcentaje de la memoria física total."
     },
     "diskRead": {
       "label": "Lectura de disco",
@@ -99,11 +101,13 @@
     },
     "gpu": {
       "label": "GPU",
-      "title": "Porcentaje de tiempo que el proceso utiliza su motor GPU más ocupado"
+      "title": "Porcentaje de tiempo que el proceso utiliza su motor GPU más ocupado",
+      "alternateTitle": "Tiempo por segundo en el motor de GPU más ocupado."
     },
     "net": {
       "label": "Red",
-      "title": "Bytes enviados y recibidos por segundo"
+      "title": "Bytes enviados y recibidos por segundo, sin el bucle invertido",
+      "alternateTitle": "Estimación según la tasa del proceso y la velocidad de enlace del adaptador con más tráfico, con preferencia por los adaptadores físicos."
     },
     "threads": {
       "label": "Subprocesos",
@@ -243,11 +247,11 @@
     },
     "netReceived": {
       "label": "Recepción de red",
-      "title": "Tráfico de red recibido por el proceso por segundo."
+      "title": "Tráfico de red recibido por el proceso por segundo, sin el bucle invertido."
     },
     "netSent": {
       "label": "Envío de red",
-      "title": "Tráfico de red enviado por el proceso por segundo."
+      "title": "Tráfico de red enviado por el proceso por segundo, sin el bucle invertido."
     },
     "gpuEngine": {
       "label": "Motor de GPU",
@@ -376,6 +380,32 @@
     "signature": {
       "label": "Firma digital",
       "title": "Quién firmó el archivo del programa, o si no tiene firma o la firma no ha superado la comprobación."
+    },
+    "netLoopback": {
+      "label": "Bucle invertido",
+      "title": "Bytes intercambiados por segundo con programas de este equipo. Este tráfico no pasa por ningún adaptador de red y la columna Red no lo incluye."
+    },
+    "cores": {
+      "label": "Núcleos de CPU",
+      "title": "Núcleos que puede usar el proceso, limitados por conjuntos de CPU o por la afinidad de CPU; todos si no hay límite."
+    },
+    "disk": {
+      "label": "Disco",
+      "title": "Total de bytes leídos y escritos en disco por segundo, sin incluir la red ni las operaciones de I/O de otros dispositivos",
+      "alternateTitle": "Tiempo de actividad del disco más ocupado, repartido según los bytes leídos y escritos. ≈ indica una estimación."
+    },
+    "userName": {
+      "label": "Nombre de usuario",
+      "title": "Cuenta de Windows con la que se ejecuta el proceso."
+    },
+    "npuEngine": {
+      "title": "El motor NPU más ocupado del proceso.",
+      "label": "Motor de NPU"
+    },
+    "npu": {
+      "label": "NPU",
+      "title": "Porcentaje de tiempo que el proceso utiliza su motor NPU más ocupado",
+      "alternateTitle": "Tiempo por segundo en el motor de NPU más ocupado."
     }
   },
   "noMatch": "Ningún proceso coincide con “{query}”",
@@ -386,10 +416,17 @@
   },
   "suspended": "Suspendido",
   "netRates": "Envío {sent}, recepción {received}",
+  "netLoopbackRates": "Bucle invertido: envío {sent}, recepción {received}",
+  "netLoopbackUnavailable": "El servicio privilegiado es demasiado antiguo para distinguir el tráfico de bucle invertido, por lo que la columna Red lo incluye. Actualícelo en Configuración para verlo por separado.",
   "section": {
     "apps": "Aplicaciones",
     "background": "Procesos en segundo plano",
-    "windows": "Procesos de Windows"
+    "windows": "Procesos de Windows",
+    "entries": {
+      "one": "{count} elemento",
+      "many": "{count} elementos",
+      "other": "{count} elementos"
+    }
   },
   "user": {
     "system": "Sistema",
@@ -433,12 +470,6 @@
     "belowNormal": "Por debajo de lo normal",
     "normal": "Normal"
   },
-  "cpuSets": {
-    "all": "Todos los núcleos",
-    "performance": "Solo núcleos P",
-    "efficient": "Solo núcleos E",
-    "custom": "Personalizado"
-  },
   "power": {
     "veryLow": "Muy bajo",
     "low": "Bajo",
@@ -456,7 +487,7 @@
     "priorityAndCores": "Prioridad y núcleos",
     "ioPriority": "Prioridad de I/O",
     "memoryPriority": "Prioridad de memoria",
-    "cpuSets": "Núcleos de CPU",
+    "cores": "Núcleos de CPU",
     "suspend": "Suspender proceso",
     "resume": "Reanudar proceso",
     "advanced": "Avanzado",
@@ -478,7 +509,8 @@
     "open": "Ver {device} en Rendimiento",
     "diskActive": "Activo {value} %",
     "netTitle": "R: recibido, S: enviado",
-    "netRates": "R: {received} S: {sent}"
+    "netRates": "R: {received} S: {sent}",
+    "resize": "Ajustar la altura del resumen de procesos"
   },
   "memoryScope": {
     "vital": "La memoria física usada en el sistema es la total menos la disponible. Incluye la memoria en uso y la modificada.",
@@ -486,6 +518,9 @@
     "section": "Suma de los conjuntos de trabajo privados de esta categoría. La memoria compartida y la del sistema se contabilizan aparte."
   },
   "columns": {
+    "resourceValues": "Valores de recursos",
+    "percentages": "Porcentajes",
+    "values": "Valores",
     "choose": "Seleccionar columnas",
     "autoWidth": "Ancho automático",
     "fullWidth": "Ancho completo",
@@ -501,7 +536,7 @@
     "hide": "Ocultar columna {name}",
     "description": "Arrastre los elementos de la lista de la derecha o los encabezados para reordenar las columnas.",
     "networkUnavailable": "Las columnas de red seleccionadas aparecen cuando los datos de tráfico están disponibles.",
-    "networkSlotsFull": "Windows no tiene sesiones de seguimiento de eventos disponibles, por lo que no se puede medir el tráfico de red por proceso por ahora. Argus vuelve a intentarlo automáticamente; las sesiones que dejan otros programas también ocupan espacios, y reiniciar el equipo los libera.",
+    "networkSlotsFull": "Windows no tiene sesiones de seguimiento de eventos disponibles, por lo que no se puede medir el tráfico de red por proceso por ahora. Las sesiones que dejan otros programas también ocupan espacios, y reiniciar el equipo los libera.",
     "gpuUnavailable": "No se detectó ninguna GPU. Las columnas de GPU seleccionadas están ocultas.",
     "category": {
       "general": "General",
@@ -510,7 +545,8 @@
       "io": "Disco y I/O",
       "network": "Red",
       "gpu": "GPU",
-      "all": "Todos"
+      "all": "Todos",
+      "npu": "NPU"
     },
     "order": "Orden de columnas",
     "moveUp": "Subir",
@@ -522,7 +558,8 @@
     "noMatch": "No hay columnas coincidentes",
     "fixed": "Fija",
     "selectionSummary": "Seleccionadas: {count}",
-    "virtualAliases": "memoria virtual bytes virtuales reserva de direcciones"
+    "virtualAliases": "memoria virtual bytes virtuales reserva de direcciones",
+    "npuUnavailable": "No se detectó ninguna NPU. Las columnas de NPU seleccionadas están ocultas."
   },
   "basePriorityBetween": "Prioridad base establecida por Windows, entre {below} y {above}.",
   "basePriorityCustom": "Prioridad base establecida por Windows para este proceso.",
@@ -671,5 +708,57 @@
       "many": "{count} procesos cuyos archivos de programa no tienen firma digital",
       "other": "{count} procesos cuyos archivos de programa no tienen firma digital"
     }
+  },
+  "cores": {
+    "all": "Todos los núcleos",
+    "performance": "Solo núcleos P",
+    "efficient": "Solo núcleos E",
+    "cache": "Grupo de caché {index}",
+    "group": "Grupo de procesadores {index}",
+    "large": "Caché ampliada",
+    "current": "Actual: {cores}",
+    "currentAffinity": "Afinidad: {cores}",
+    "choose": "Elegir núcleos…",
+    "title": "Elegir núcleos de CPU",
+    "recommended": "Recomendado",
+    "sets": {
+      "name": "Conjuntos de CPU",
+      "desc": "Windows da prioridad a los núcleos elegidos. La afinidad que ve el programa no cambia y los subprocesos que él mismo ha asignado no se ven afectados."
+    },
+    "affinity": {
+      "name": "Afinidad de CPU",
+      "desc": "Limita estrictamente los núcleos utilizables. El programa puede ver el límite y los procesos secundarios que inicie después lo heredan."
+    },
+    "invert": "Invertir",
+    "single": "Un subproceso por núcleo",
+    "numbers": "Números de CPU",
+    "none": "Ningún núcleo elegido",
+    "chosen": "Elegidos: {cores}",
+    "hint": "Arrastre para elegir varios; Alt: un subproceso",
+    "hintCores": "Arrastre para elegir varios",
+    "note": {
+      "all": "Sin límite: Windows usa todos los núcleos.",
+      "sets": "Normalmente se ejecuta solo en los núcleos elegidos. Dura hasta que el proceso finaliza.",
+      "affinity": "Los subprocesos que el programa ha asignado por sí mismo pasan a los núcleos elegidos; restaurar el valor predeterminado no recupera sus asignaciones.",
+      "group": "La afinidad de CPU se limita a un solo grupo de procesadores. Una vez establecida, el proceso no podrá usar otros grupos hasta que se reinicie.",
+      "differ": "Estos procesos usan ahora núcleos distintos; al aplicar serán los mismos.",
+      "unread": "No se pueden leer los núcleos en uso."
+    },
+    "other": {
+      "affinity": "También hay una afinidad de CPU: {cores}. Solo se usan los núcleos comunes.",
+      "affinityOnly": "También hay una afinidad de CPU: {cores}. Sin núcleos comunes, los conjuntos de CPU no tendrían efecto.",
+      "sets": "También hay conjuntos de CPU: {cores}. Solo se usan los núcleos comunes.",
+      "setsIgnored": "También hay conjuntos de CPU: {cores}. Sin núcleos comunes, prevalece la afinidad.",
+      "liftAffinity": "Quitar también la afinidad",
+      "liftSets": "Quitar también los conjuntos de CPU"
+    },
+    "error": {
+      "unreadable": "Escriba números o intervalos, por ejemplo 0–7, 16.",
+      "beyond": "El número más alto es {most}.",
+      "groups": "La afinidad de CPU solo admite núcleos de un grupo de procesadores.",
+      "none": "Elija al menos un núcleo."
+    },
+    "reset": "Restaurar valor predeterminado",
+    "apply": "Aplicar"
   }
 }

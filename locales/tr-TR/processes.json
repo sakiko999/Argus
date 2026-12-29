@@ -77,11 +77,13 @@
     },
     "cpu": {
       "label": "CPU",
-      "title": "Toplam işlemci kapasitesindeki pay"
+      "title": "Toplam işlemci kapasitesindeki pay",
+      "alternateTitle": "Tüm mantıksal işlemcilerde saniye başına toplam CPU süresi."
     },
     "mem": {
       "label": "Bellek",
-      "title": "Özel çalışma kümesi: yalnızca bu işlemin kullandığı fiziksel bellek"
+      "title": "Özel çalışma kümesi: yalnızca bu işlemin kullandığı fiziksel bellek",
+      "alternateTitle": "Başlık sistemin bellek kullanımını, her satır ise özel çalışma kümesinin toplam fiziksel belleğe oranını gösterir."
     },
     "diskRead": {
       "label": "Disk okuma",
@@ -97,11 +99,13 @@
     },
     "gpu": {
       "label": "GPU",
-      "title": "İşlemin en yoğun GPU altyapısını kullandığı zamanın payı"
+      "title": "İşlemin en yoğun GPU altyapısını kullandığı zamanın payı",
+      "alternateTitle": "En yoğun GPU altyapısında saniye başına harcanan süre."
     },
     "net": {
       "label": "Ağ",
-      "title": "Saniyede gönderilen ve alınan bayt"
+      "title": "Saniyede gönderilen ve alınan bayt, geri döngü hariç",
+      "alternateTitle": "İşlemin veri hızı ve en fazla trafiğe sahip bağdaştırıcının bağlantı hızına göre tahmin edilir. Fiziksel bağdaştırıcılara öncelik verilir."
     },
     "threads": {
       "label": "İş parçacıkları",
@@ -241,11 +245,11 @@
     },
     "netReceived": {
       "label": "Ağ alma",
-      "title": "İşlemin saniyede aldığı ağ trafiği."
+      "title": "İşlemin saniyede aldığı ağ trafiği, geri döngü hariç."
     },
     "netSent": {
       "label": "Ağ gönderme",
-      "title": "İşlemin saniyede gönderdiği ağ trafiği."
+      "title": "İşlemin saniyede gönderdiği ağ trafiği, geri döngü hariç."
     },
     "gpuEngine": {
       "label": "GPU altyapısı",
@@ -374,6 +378,32 @@
     "signature": {
       "label": "Dijital imza",
       "title": "Program dosyasını imzalayan; dosya imzasızsa veya imza doğrulanamadıysa bunu belirtir."
+    },
+    "netLoopback": {
+      "label": "Geri döngü",
+      "title": "Bu bilgisayardaki programlarla saniyede alınıp verilen bayt. Bu trafik hiçbir ağ bağdaştırıcısından geçmez ve Ağ sütununa dahil değildir."
+    },
+    "cores": {
+      "label": "CPU çekirdekleri",
+      "title": "İşlemin kullanabileceği çekirdekler; CPU kümeleri veya CPU benzeşimi ile sınırlanır, sınır yoksa tüm çekirdekler."
+    },
+    "disk": {
+      "label": "Disk",
+      "title": "Saniyede diskten okunan ve diske yazılan toplam bayt sayısı, ağ ve diğer cihaz I/O'su hariç",
+      "alternateTitle": "En yoğun diskin etkinlik süresi okunan ve yazılan bayt sayısına göre paylaştırılır. ≈ tahmini değerleri gösterir."
+    },
+    "userName": {
+      "label": "Kullanıcı adı",
+      "title": "İşlemin çalıştığı Windows hesabı."
+    },
+    "npuEngine": {
+      "title": "İşlemin en yoğun NPU altyapısı.",
+      "label": "NPU altyapısı"
+    },
+    "npu": {
+      "label": "NPU",
+      "title": "İşlemin en yoğun NPU altyapısını kullandığı zamanın payı",
+      "alternateTitle": "En yoğun NPU altyapısında saniye başına harcanan süre."
     }
   },
   "noMatch": "“{query}” ile eşleşen işlem yok",
@@ -383,10 +413,16 @@
   },
   "suspended": "Askıda",
   "netRates": "Gönderme {sent}, alma {received}",
+  "netLoopbackRates": "Geri döngü: gönderme {sent}, alma {received}",
+  "netLoopbackUnavailable": "Ayrıcalıklı hizmet, geri döngü trafiğini ayıramayacak kadar eski; bu nedenle trafik Ağ sütununa dahildir. Ayrı görüntülemek için Ayarlar'dan güncelleyin.",
   "section": {
     "apps": "Uygulamalar",
     "background": "Arka plan işlemleri",
-    "windows": "Windows işlemleri"
+    "windows": "Windows işlemleri",
+    "entries": {
+      "one": "{count} öğe",
+      "other": "{count} öğe"
+    }
   },
   "user": {
     "system": "Sistem",
@@ -430,12 +466,6 @@
     "belowNormal": "Normalin altında",
     "normal": "Normal"
   },
-  "cpuSets": {
-    "all": "Tüm çekirdekler",
-    "performance": "Yalnızca P çekirdekleri",
-    "efficient": "Yalnızca E çekirdekleri",
-    "custom": "Özel"
-  },
   "power": {
     "veryLow": "Çok düşük",
     "low": "Düşük",
@@ -452,7 +482,7 @@
     "priorityAndCores": "Öncelik ve çekirdekler",
     "ioPriority": "I/O önceliği",
     "memoryPriority": "Bellek önceliği",
-    "cpuSets": "CPU çekirdekleri",
+    "cores": "CPU çekirdekleri",
     "suspend": "İşlemi askıya al",
     "resume": "İşlemi sürdür",
     "advanced": "Gelişmiş",
@@ -474,7 +504,8 @@
     "open": "{device} cihazını Performans'ta görüntüle",
     "diskActive": "Etkin %{value}",
     "netTitle": "A: alınan, G: gönderilen",
-    "netRates": "A: {received} G: {sent}"
+    "netRates": "A: {received} G: {sent}",
+    "resize": "İşlem özetinin yüksekliğini ayarla"
   },
   "memoryScope": {
     "vital": "Sistem genelinde fiziksel bellek kullanımı, toplamdan kullanılabilir belleğin çıkarılmasıdır. Kullanımdaki ve değiştirilmiş belleği içerir.",
@@ -482,6 +513,9 @@
     "section": "Bu kategorideki özel çalışma kümelerinin toplamı. Paylaşılan ve sistem belleği ayrı sayılır."
   },
   "columns": {
+    "resourceValues": "Kaynak değerleri",
+    "percentages": "Yüzdeler",
+    "values": "Değerler",
     "choose": "Sütunları seç",
     "autoWidth": "Otomatik genişlikler",
     "fullWidth": "Tam genişlik",
@@ -497,7 +531,7 @@
     "hide": "{name} sütununu gizle",
     "description": "Sütunları yeniden sıralamak için sağdaki listedeki öğeleri veya sütun başlıklarını sürükleyin.",
     "networkUnavailable": "Seçilen ağ sütunları, trafik verileri kullanılabilir olduğunda görünür.",
-    "networkSlotsFull": "Windows'ta boş olay izleme oturumu kalmadığından işlem başına ağ trafiği şimdilik ölçülemiyor. Argus otomatik olarak yeniden dener; diğer programların bıraktığı oturumlar da yer kaplar ve bilgisayarı yeniden başlatmak bunları serbest bırakır.",
+    "networkSlotsFull": "Windows'ta boş olay izleme oturumu kalmadığından işlem başına ağ trafiği şimdilik ölçülemiyor. Diğer programların bıraktığı oturumlar da yer kaplar ve bilgisayarı yeniden başlatmak bunları serbest bırakır.",
     "gpuUnavailable": "GPU algılanmadı. Seçilen GPU sütunları gizlendi.",
     "category": {
       "general": "Genel",
@@ -506,7 +540,8 @@
       "io": "Disk ve I/O",
       "network": "Ağ",
       "gpu": "GPU",
-      "all": "Tümü"
+      "all": "Tümü",
+      "npu": "NPU"
     },
     "order": "Sütun sırası",
     "moveUp": "Yukarı taşı",
@@ -518,7 +553,8 @@
     "noMatch": "Eşleşen sütun yok",
     "fixed": "Sabit",
     "selectionSummary": "{count} seçildi",
-    "virtualAliases": "sanal bellek sanal bayt adres ayırma virtual memory virtual bytes address reservation"
+    "virtualAliases": "sanal bellek sanal bayt adres ayırma virtual memory virtual bytes address reservation",
+    "npuUnavailable": "NPU algılanmadı. Seçilen NPU sütunları gizlendi."
   },
   "basePriorityBetween": "Windows tarafından {below} ile {above} arasında ayarlanan temel öncelik.",
   "basePriorityCustom": "Windows tarafından bu işlem için ayarlanan temel öncelik.",
@@ -657,5 +693,57 @@
       "one": "Program dosyasında dijital imza olmayan {count} işlem",
       "other": "Program dosyasında dijital imza olmayan {count} işlem"
     }
+  },
+  "cores": {
+    "all": "Tüm çekirdekler",
+    "performance": "Yalnızca P çekirdekleri",
+    "efficient": "Yalnızca E çekirdekleri",
+    "cache": "Önbellek grubu {index}",
+    "group": "İşlemci grubu {index}",
+    "large": "Büyük önbellek",
+    "current": "Geçerli: {cores}",
+    "currentAffinity": "Benzeşim: {cores}",
+    "choose": "Çekirdekleri seç…",
+    "title": "CPU çekirdeklerini seç",
+    "recommended": "Önerilen",
+    "sets": {
+      "name": "CPU kümeleri",
+      "desc": "Windows seçilen çekirdekleri tercih eder. Programın gördüğü benzeşim değişmez ve kendi bağladığı iş parçacıkları etkilenmez."
+    },
+    "affinity": {
+      "name": "CPU benzeşimi",
+      "desc": "Kullanılabilecek çekirdekleri kesin olarak sınırlar. Program bu sınırı görebilir ve sonradan başlattığı alt işlemler sınırı devralır."
+    },
+    "invert": "Tersine çevir",
+    "single": "Çekirdek başına bir iş parçacığı",
+    "numbers": "CPU numaraları",
+    "none": "Çekirdek seçilmedi",
+    "chosen": "Seçilen: {cores}",
+    "hint": "Çoklu seçim için sürükleyin; Alt: tek iş parçacığı",
+    "hintCores": "Çoklu seçim için sürükleyin",
+    "note": {
+      "all": "Sınır yok: Windows tüm çekirdekleri kullanır.",
+      "sets": "Normalde yalnızca seçilen çekirdeklerde çalışır. İşlem sona erene kadar geçerlidir.",
+      "affinity": "Programın kendi bağladığı iş parçacıkları seçilen çekirdeklere geçer; varsayılana dönmek bu bağlantıları geri getirmez.",
+      "group": "CPU benzeşimi tek bir işlemci grubunda kalır. Ayarlandıktan sonra işlem, yeniden başlatılana kadar diğer grupları kullanamaz.",
+      "differ": "Bu işlemler şu anda farklı çekirdekler kullanıyor; uygulandığında aynı olur.",
+      "unread": "Şu anda kullanılan çekirdekler okunamıyor."
+    },
+    "other": {
+      "affinity": "CPU benzeşimi de geçerli: {cores}. Yalnızca ortak çekirdekler kullanılır.",
+      "affinityOnly": "CPU benzeşimi de geçerli: {cores}. Ortak çekirdek olmadığından CPU kümeleri etkisiz kalır.",
+      "sets": "CPU kümeleri de geçerli: {cores}. Yalnızca ortak çekirdekler kullanılır.",
+      "setsIgnored": "CPU kümeleri de geçerli: {cores}. Ortak çekirdek olmadığından benzeşim önceliklidir.",
+      "liftAffinity": "Benzeşim sınırını da kaldır",
+      "liftSets": "CPU kümesi sınırını da kaldır"
+    },
+    "error": {
+      "unreadable": "Numara veya aralık girin; örneğin 0–7, 16.",
+      "beyond": "En yüksek numara {most}.",
+      "groups": "CPU benzeşimi yalnızca tek bir işlemci grubunun çekirdeklerini içerebilir.",
+      "none": "En az bir çekirdek seçin."
+    },
+    "reset": "Varsayılanı geri yükle",
+    "apply": "Uygula"
   }
 }

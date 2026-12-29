@@ -15,7 +15,7 @@ export interface Release {
 // ---- Changelog ---------------------------------------------------------------
 
 /** An entry heading as release.mjs writes it: `## [1.2.0](link) - 2026-10-12`, or without the link. */
-const ENTRY = /^## \[?([^\]\s(]+)\]?(?:\([^)]*\))? - (\d{4}-\d{2}-\d{2})[ \t]*$/gm;
+const ENTRY = /^## \[?([^\]\s(]+)\]?(?:\([^)\r\n]*\))? - (\d{4}-\d{2}-\d{2})[ \t]*$/gm;
 const HEADING = new RegExp(ENTRY.source);
 /** Any second-level heading. */
 const LEVEL_2 = /^ {0,3}##(?:[ \t]|$)/;
@@ -92,6 +92,7 @@ export const FULL_NOTES_LABEL: Record<string, string> = {
   "ru-RU": "Полный список изменений:",
   "tr-TR": "Tüm sürüm notları:",
   "pt-BR": "Notas completas da versão:",
+  "it-IT": "Note di rilascio complete:",
   "he-IL": "רשימת השינויים המלאה:",
   "uk-UA": "Повний список змін:",
   "ar-SA": "ملاحظات الإصدار الكاملة:",

@@ -5,9 +5,9 @@
 //!
 //! A save writes only what differs from the defaults (`saved`): a setting
 //! never changed follows the default of whichever version reads it, so a
-//! changed default needs no migration. Files earlier versions wrote in full
-//! shrink to that with their next save, and every version saves on its first
-//! start (`seen_version`).
+//! changed default needs no migration. A file that holds more shrinks to
+//! that with its next save, and every version saves on its first start
+//! (`seen_version`).
 
 mod closing;
 mod graphics;
@@ -101,7 +101,7 @@ impl From<Theme> for String {
     }
 }
 
-/// What the tray icon shows: the app's icon, or the CPU load live as the
+/// What the tray icon shows: the app's icon, or a live percentage as the
 /// recent samples (`Load`), as the share of a hundred dots, as a figure, or
 /// as a runner whose pace follows the load. Stored as its name; one this
 /// version does not know reads as the default.
@@ -139,6 +139,44 @@ impl From<TrayIcon> for String {
             TrayIcon::Runner => "runner",
         }
         .into()
+    }
+}
+
+/// Percentage readings supported by every live tray style. Older settings
+/// and unknown choices keep the original CPU reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrayMetric {
+    Memory,
+    Gpu,
+    GpuMemory,
+    DiskActive,
+    Npu,
+    #[default]
+    #[serde(other)]
+    Cpu,
+}
+
+impl TrayMetric {
+    pub const ALL: [Self; 6] = [
+        Self::Cpu,
+        Self::Memory,
+        Self::Gpu,
+        Self::GpuMemory,
+        Self::DiskActive,
+        Self::Npu,
+    ];
+
+    /// Shares the corresponding monitor's label and thresholds.
+    pub fn metric(self) -> Metric {
+        match self {
+            Self::Cpu => Metric::Cpu,
+            Self::Memory => Metric::Memory,
+            Self::Gpu => Metric::Gpu,
+            Self::Npu => Metric::Npu,
+            Self::GpuMemory => Metric::GpuMemory,
+            Self::DiskActive => Metric::DiskActive,
+        }
     }
 }
 
@@ -181,17 +219,19 @@ pub struct TrayPatch {
     /// Whether the icon shows (`Settings::tray_visible`).
     pub visible: Option<bool>,
     pub icon: Option<TrayIcon>,
+    pub metric: Option<TrayMetric>,
     pub card: Option<bool>,
     pub menu: Option<TrayMenu>,
 }
 
 pub use argus_core::monitors::{
-    ColorMode, DEFAULT_LABEL_COLOR, DEFAULT_VALUE_COLOR, Decimals, DeskGrouping, DeskLayout,
-    DeskStyle, DesktopMonitor, LIMIT_HOLDS, Limit, MAX_AVERAGE, MAX_TASKBAR_NAME,
-    MAX_TASKBAR_OFFSET, MONITOR_OPACITIES, Metric, Reading, TASKBAR_FONT_WEIGHTS, TaskbarMonitor,
-    TaskbarOffsets, TaskbarPlace, TaskbarSize, TaskbarStyle, Thresholds, ValueFormat, font_family,
-    lenient_metrics, lenient_monitor, lenient_order, normalize_hex_color, parse_hex_color,
-    taskbar_name, taskbar_names, taskbar_swapped,
+    ColorMode, DEFAULT_LABEL_COLOR, DEFAULT_TILES_WIDTH, DEFAULT_VALUE_COLOR, DESK_ZOOM, Decimals,
+    DeskColumns, DeskGraph, DeskGrouping, DeskLayout, DeskStyle, DesktopMonitor, LIMIT_HOLDS,
+    Limit, MAX_AVERAGE, MAX_TASKBAR_NAME, MAX_TASKBAR_OFFSET, MONITOR_OPACITIES, Metric, Reading,
+    TASKBAR_FONT_WEIGHTS, TILES_WIDTH, TaskbarMonitor, TaskbarOffsets, TaskbarPlace, TaskbarSize,
+    TaskbarStyle, Thresholds, ValueFormat, desk_name_of, font_family, lenient_metrics,
+    lenient_monitor, lenient_order, normalize_hex_color, parse_hex_color, taskbar_name,
+    taskbar_names, taskbar_swapped,
 };
 
 /// Which releases count as updates.
@@ -204,16 +244,40 @@ pub enum UpdateChannel {
     Beta,
 }
 
-/// How update requests reach GitHub.
+/// Which release sources the updater may contact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateRoute {
-    /// GitHub first, then the proxies.
+    /// Prefer recent first-party successes, then fall back to proxies.
     #[default]
     Auto,
     Direct,
+    /// Only the Argus mirror, including manifests and release notes.
+    Official,
     /// Only the chosen proxy.
     Proxy,
+}
+
+impl UpdateRoute {
+    pub fn uses_proxy(self) -> bool {
+        matches!(self, Self::Auto | Self::Proxy)
+    }
+}
+
+#[test]
+fn update_route_persists_the_mirror_and_keeps_existing_choices() {
+    for (name, route) in [
+        ("auto", UpdateRoute::Auto),
+        ("direct", UpdateRoute::Direct),
+        ("proxy", UpdateRoute::Proxy),
+        ("official", UpdateRoute::Official),
+    ] {
+        let parsed: Settings =
+            serde_json::from_value(serde_json::json!({"updateRoute":name})).unwrap();
+        assert_eq!(parsed.update_route, route);
+        assert_eq!(serde_json::to_value(route).unwrap(), name);
+    }
+    assert_eq!(UpdateRoute::default(), UpdateRoute::Auto);
 }
 
 /// Offered auto-cleanup intervals in minutes (0 = off).
@@ -365,6 +429,11 @@ impl MemoryCleanupPatch {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub language: Language,
+    /// The language plugin whose texts stand in front of `language`'s, by
+    /// its id. What is not in this field or cannot be used leaves
+    /// `language`.
+    #[serde(deserialize_with = "lenient_monitor")]
+    pub language_plugin: Option<String>,
     pub theme: Theme,
     /// The onboarding version last completed or skipped; 0 before the first.
     /// The UI owns the numbering (`onboardingVersion` in resources/desktop.json).
@@ -381,6 +450,8 @@ pub struct Settings {
     pub tray_visible: bool,
     /// What the tray icon shows.
     pub tray_icon: TrayIcon,
+    /// The selected reading is kept even while the app icon is shown.
+    pub tray_metric: TrayMetric,
     /// Hovering the tray icon shows a card of live readings; off, the
     /// system tooltip shows them.
     pub tray_card: bool,
@@ -408,7 +479,7 @@ pub struct Settings {
     pub hotkey: String,
     /// Whether `hotkey` is registered; turning it off keeps the combination.
     pub hotkey_enabled: bool,
-    /// Priority and efficiency mode rules, applied as programs start.
+    /// The priorities, efficiency mode and cores programs get as they start.
     pub rules: Vec<ProcessRule>,
     /// Record history for the history page.
     pub history: bool,
@@ -454,12 +525,14 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             language: Language::default(),
+            language_plugin: None,
             theme: Theme::default(),
             onboarding: 0,
             seen_version: String::new(),
             close_to_tray: true,
             tray_visible: true,
             tray_icon: TrayIcon::default(),
+            tray_metric: TrayMetric::default(),
             tray_card: true,
             tray_menu: TrayMenu::default(),
             minimized_interval: DEFAULT_BACKGROUND_INTERVAL,
@@ -541,6 +614,7 @@ struct RecordPatch {
     disks: Option<bool>,
     nics: Option<bool>,
     gpus: Option<bool>,
+    npus: Option<bool>,
     battery_detail: Option<bool>,
     process_disk: Option<bool>,
     process_network: Option<bool>,
@@ -584,6 +658,9 @@ impl HistoryOptionsPatch {
             }
             if let Some(on) = p.gpus {
                 s.history_record.gpus = on;
+            }
+            if let Some(on) = p.npus {
+                s.history_record.npus = on;
             }
             if let Some(on) = p.battery_detail {
                 s.history_record.battery_detail = on;
@@ -629,6 +706,10 @@ impl Settings {
         if self.hotkey.trim().is_empty() {
             self.hotkey = DEFAULT_HOTKEY.into();
         }
+        // Chosen from the list of 0.9.2 or earlier, which no longer has it.
+        if self.update_proxy == crate::config::RETIRED_PROXY {
+            self.update_proxy = crate::config::PROXY_PRESETS[0].into();
+        }
         // A hand edit to an interval on offer nowhere.
         for ms in [&mut self.minimized_interval, &mut self.tray_interval] {
             if !BACKGROUND_INTERVALS.contains(ms) {
@@ -638,6 +719,7 @@ impl Settings {
         if !MONITOR_OPACITIES.contains(&self.desktop_monitor.opacity) {
             self.desktop_monitor.opacity = 100;
         }
+        self.desktop_monitor.sanitize();
         if !MONITOR_OPACITIES.contains(&self.taskbar_monitor.opacity) {
             self.taskbar_monitor.opacity = 100;
         }
@@ -786,6 +868,7 @@ mod tests {
         let settings: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
         assert!(settings.tray_visible);
         assert_eq!(settings.tray_icon, TrayIcon::Logo);
+        assert_eq!(settings.tray_metric, TrayMetric::Cpu);
         assert!(settings.tray_card);
         assert_eq!(settings.tray_menu, TrayMenu::Panel);
         let hidden = Settings {
@@ -797,12 +880,27 @@ mod tests {
         assert!(!read.tray_visible);
         // Names from a newer version keep the other settings.
         let settings: Settings = serde_json::from_str(
-            r#"{"trayIcon": "sparkline", "trayMenu": "wheel", "closeToTray": false}"#,
+            r#"{"trayIcon":"sparkline","trayMetric":"power","trayMenu":"wheel","closeToTray":false}"#,
         )
         .unwrap();
         assert_eq!(settings.tray_icon, TrayIcon::Logo);
+        assert_eq!(settings.tray_metric, TrayMetric::Cpu);
         assert_eq!(settings.tray_menu, TrayMenu::Panel);
         assert!(!settings.close_to_tray);
+        for metric in TrayMetric::ALL {
+            let settings = Settings {
+                tray_metric: metric,
+                ..Default::default()
+            };
+            let written = serde_json::to_value(&settings).unwrap();
+            assert_eq!(written["trayMetric"], metric.metric().name());
+            assert_eq!(
+                serde_json::from_value::<Settings>(written)
+                    .unwrap()
+                    .tray_metric,
+                metric
+            );
+        }
         for icon in [
             TrayIcon::Logo,
             TrayIcon::Load,
@@ -825,6 +923,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn taskbar_compact_layout_is_independent_of_format_and_text_size() {
+        let mut settings: Settings =
+            serde_json::from_str(r#"{"taskbarMonitor":{"size":"large","format":{"brief":true}}}"#)
+                .unwrap();
+        let monitor = &mut settings.taskbar_monitor;
+        assert!(!monitor.compact_layout);
+        let format = monitor.format;
+        let mut patch = TaskbarMonitorPatch::default();
+        patch.merge(TaskbarMonitorPatch {
+            compact_layout: Some(true),
+            ..Default::default()
+        });
+        patch.merge(TaskbarMonitorPatch {
+            rows: Some(1),
+            ..Default::default()
+        });
+        patch.apply(monitor);
+        assert!(monitor.compact_layout);
+        assert_eq!(monitor.size, TaskbarSize::Large);
+        assert_eq!(monitor.format, format);
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(saved["taskbarMonitor"]["compactLayout"], true);
+        let restored: Settings = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.taskbar_monitor, settings.taskbar_monitor);
     }
 
     #[test]
@@ -948,7 +1073,7 @@ mod tests {
         assert_eq!(old.taskbar_monitor, TaskbarMonitor::default());
         assert!(!old.desktop_monitor.enabled && !old.taskbar_monitor.enabled);
         // Unknown and repeated metrics drop out; an unknown place reads as
-        // the tray; the rest of the monitor stays.
+        // none chosen; the rest of the monitor stays.
         let newer: Settings = serde_json::from_str(
             r#"{"desktopMonitor": {"enabled": true, "metrics": ["fps", "network", "cpu", "network"], "position": [-1200, 40]},
                 "taskbarMonitor": {"enabled": true, "metrics": [], "place": "middle"}}"#,
@@ -964,7 +1089,7 @@ mod tests {
         assert!(newer.taskbar_monitor.enabled);
         assert!(newer.taskbar_monitor.metrics.is_empty());
         assert!(newer.desktop_monitor.order.is_empty() && newer.taskbar_monitor.order.is_empty());
-        assert_eq!(newer.taskbar_monitor.place, TaskbarPlace::Tray);
+        assert_eq!(newer.taskbar_monitor.place, None);
         // An arrangement keeps the metrics it knows, each once.
         let arranged: Settings = serde_json::from_str(
             r#"{"taskbarMonitor": {"order": ["disk", "fps", "cpuPower", "disk", 3, "cpu"]}}"#,
@@ -1101,9 +1226,20 @@ mod tests {
                 topmost: false,
                 locked: true,
                 click_through: true,
+                card: false,
                 value_color_mode: ColorMode::Custom,
                 value_color: "#46CFF4".into(),
                 opacity: 70,
+                background: 45,
+                zoom: 120,
+                tiles_width: 500,
+                columns: DeskColumns::Double,
+                graph: DeskGraph::Bar,
+                graphs: [("memory".into(), DeskGraph::None)].into(),
+                wide: ["cpu".into()].into(),
+                titles: [("network".into(), "宽带".into())].into(),
+                names: [("+network".into(), "发".into())].into(),
+                swapped: ["network".into()].into(),
                 position: Some([10, 20]),
             },
             taskbar_monitor: TaskbarMonitor {
@@ -1116,7 +1252,7 @@ mod tests {
                     .unwrap(),
                 ],
                 order: vec![Metric::Network, Metric::Memory],
-                place: TaskbarPlace::Start,
+                place: Some(TaskbarPlace::Start),
                 offsets: TaskbarOffsets {
                     tray: 24,
                     start: 112,
@@ -1124,11 +1260,13 @@ mod tests {
                 style: TaskbarStyle::Curves,
                 size: TaskbarSize::Large,
                 rows: 1,
+                compact_layout: true,
                 label_color_mode: ColorMode::Custom,
                 label_color: "#111111".into(),
                 value_color_mode: ColorMode::Custom,
                 value_color: "#4FD18B".into(),
                 opacity: 70,
+                card: false,
                 display: r"\\?\DISPLAY#ACM0001#5&1&UID4353#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"
                     .into(),
                 format: ValueFormat {
@@ -1192,6 +1330,23 @@ mod tests {
     }
 
     #[test]
+    fn a_retired_proxy_gives_way_to_the_default_and_others_stay() {
+        let mut settings: Settings = serde_json::from_value(serde_json::json!({
+            "updateRoute": "proxy", "updateProxy": crate::config::RETIRED_PROXY,
+        }))
+        .unwrap();
+        settings.migrate();
+        assert_eq!(settings.update_proxy, crate::config::PROXY_PRESETS[0]);
+        assert_eq!(settings.update_route, UpdateRoute::Proxy);
+        for kept in [crate::config::PROXY_PRESETS[1], "https://example.org/"] {
+            settings.update_proxy = kept.into();
+            settings.migrate();
+            assert_eq!(settings.update_proxy, kept);
+        }
+        assert!(!crate::config::PROXY_PRESETS.contains(&crate::config::RETIRED_PROXY));
+    }
+
+    #[test]
     fn background_intervals_default_to_5_s_and_drop_odd_values() {
         // Settings from before these existed.
         let mut old: Settings = serde_json::from_str(r#"{"closeToTray": true}"#).unwrap();
@@ -1207,15 +1362,15 @@ mod tests {
     }
 
     #[test]
-    fn what_changed_shows_by_default_and_old_settings_have_seen_no_version() {
-        let old: Settings =
+    fn what_changed_defaults_to_on_and_keeps_the_saved_choice_and_version() {
+        let defaults: Settings =
             serde_json::from_str(r#"{"closeToTray": true, "onboarding": 1}"#).unwrap();
-        assert!(old.whats_new);
-        assert_eq!(old.seen_version, "");
+        assert!(defaults.whats_new);
+        assert_eq!(defaults.seen_version, "");
         let saved: Settings =
-            serde_json::from_str(r#"{"whatsNew": false, "seenVersion": "0.2.0"}"#).unwrap();
+            serde_json::from_str(r#"{"whatsNew": false, "seenVersion": "0.8.0"}"#).unwrap();
         assert!(!saved.whats_new);
-        assert_eq!(saved.seen_version, "0.2.0");
+        assert_eq!(saved.seen_version, "0.8.0");
     }
 
     #[test]
@@ -1443,6 +1598,28 @@ mod tests {
     }
 
     #[test]
+    fn a_taskbar_place_is_saved_once_chosen_whichever_it_is() {
+        // None chosen: nothing saved, so the monitor goes by its taskbar.
+        let mut settings = Settings::default();
+        assert_eq!(settings.taskbar_monitor.place, None);
+        let file: serde_json::Value = serde_json::from_slice(&saved(&settings).unwrap()).unwrap();
+        assert!(file.get("taskbarMonitor").is_none());
+        // Either place chosen is saved, and stays the one chosen.
+        for (place, name) in [(TaskbarPlace::Tray, "tray"), (TaskbarPlace::Start, "start")] {
+            let patch = TaskbarMonitorPatch {
+                place: Some(place),
+                ..Default::default()
+            };
+            patch.apply(&mut settings.taskbar_monitor);
+            let file = saved(&settings).unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&file).unwrap();
+            assert_eq!(value["taskbarMonitor"], serde_json::json!({"place": name}));
+            let read: Settings = serde_json::from_slice(&file).unwrap();
+            assert_eq!(read.taskbar_monitor.place, Some(place));
+        }
+    }
+
+    #[test]
     fn taskbar_offsets_change_one_side_at_a_time_and_save_only_when_set() {
         let mut state = TaskbarMonitor::default();
         let mut patch = TaskbarMonitorPatch::offset(TaskbarPlace::Start, 112);
@@ -1601,12 +1778,12 @@ mod tests {
     fn saves_keep_only_what_differs_from_the_defaults() {
         let dir = scratch();
         let path = dir.join("settings.json");
-        // A file an earlier version wrote in full, defaults and all.
+        // A file that holds defaults as well.
         std::fs::write(
             &path,
             serde_json::to_vec_pretty(&serde_json::json!({
                 "language": "system", "theme": "dark", "onboarding": 1,
-                "seenVersion": "0.5.0", "closeToTray": true, "minimizedInterval": 5000,
+                "seenVersion": "0.9.0", "closeToTray": true, "minimizedInterval": 5000,
                 "trayInterval": 30000, "hotkey": "Ctrl+Alt+Escape", "hotkeyEnabled": true,
                 "rules": [], "history": true, "kernelSensors": false, "updateCheck": true,
                 "updateChannel": "stable", "updateRoute": "auto",
@@ -1618,7 +1795,7 @@ mod tests {
         let store = SettingsStore::load(path.clone());
         store
             .update(|s| {
-                s.seen_version = "0.6.0".into();
+                s.seen_version = "0.9.2".into();
                 s.history_keep_days = None;
                 s.desktop_monitor.locked = true;
                 s.taskbar_monitor.style = TaskbarStyle::Figures;
@@ -1630,7 +1807,7 @@ mod tests {
         assert_eq!(
             file,
             serde_json::json!({
-                "theme": "dark", "onboarding": 1, "seenVersion": "0.6.0", "trayInterval": 30000,
+                "theme": "dark", "onboarding": 1, "seenVersion": "0.9.2", "trayInterval": 30000,
                 "historyKeepDays": null,
                 "desktopMonitor": {"locked": true},
                 "taskbarMonitor": {"style": "figures"},

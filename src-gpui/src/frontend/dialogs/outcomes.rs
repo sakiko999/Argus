@@ -36,17 +36,8 @@ pub(in crate::frontend) fn deleted_name(
     }
 }
 
-pub(in crate::frontend::dialogs) const PRIORITIES: [&str; 6] = [
-    "idle",
-    "belowNormal",
-    "normal",
-    "aboveNormal",
-    "high",
-    "realtime",
-];
-
 /// Executables that host other programs; a rule on one reaches them all.
-pub(in crate::frontend::dialogs) const SHARED_HOSTS: [&str; 21] = [
+pub(in crate::frontend) const SHARED_HOSTS: [&str; 21] = [
     "msedgewebview2.exe",
     "svchost.exe",
     "dllhost.exe",
@@ -131,6 +122,11 @@ impl Desktop {
                     self.batch_done(batch);
                 }
             }
+            PendingCommand::Unit("set_cores") => {
+                if let AppReply::Cores(cores) = reply {
+                    self.cores_done(cores);
+                }
+            }
             PendingCommand::Unit("pick_path") => {
                 self.overlay.busy.remove("pick");
                 let AppReply::OptionalText(Some(path)) = reply else {
@@ -187,9 +183,7 @@ impl Desktop {
             PendingCommand::Unit("restart_explorer") => {
                 let from_lockers = self.overlay.explorer_locker;
                 self.explorer_finished(None);
-                if from_lockers {
-                    self.recheck_lockers(window, cx);
-                }
+                self.recheck_lockers(from_lockers, window, cx);
             }
             PendingCommand::Unit("set_tray") if meta.tray_hidden => {
                 self.notify_toast_for(ToastKind::Info, label("components.tray.hide.toast"), 4500)
@@ -215,13 +209,15 @@ impl Desktop {
                 command: "kill_process",
                 ..
             } => {
-                if let Some(name) = self.overlay.locker_end_name.take() {
+                if meta.locker
+                    && let Some(name) = meta.target_name.as_deref()
+                {
                     self.notify_toast_for(
                         ToastKind::Success,
                         tr!("actions.end.done", name = name),
                         2500,
                     );
-                    self.recheck_lockers(window, cx);
+                    self.recheck_lockers(meta.generation, window, cx);
                 }
             }
             PendingCommand::Unit(
@@ -283,8 +279,12 @@ impl Desktop {
                 } else {
                     tr!("fileLock.error.failed", error = message)
                 };
-                if let Some(modal) = &mut self.overlay.modal
-                    && modal.kind == ModalKind::FileLock
+                if let Some(modal) = self
+                    .overlay
+                    .modal
+                    .iter_mut()
+                    .chain(self.overlay.below.iter_mut().rev())
+                    .find(|m| m.kind == ModalKind::FileLock)
                 {
                     modal.error = Some(text_error);
                 }
@@ -325,7 +325,6 @@ impl Desktop {
                 command: "kill_process",
                 ..
             } if meta.locker => {
-                self.overlay.locker_end_name = None;
                 self.notify_toast(ToastKind::Error, message);
             }
             // A packaged service's security descriptor keeps the SCM from

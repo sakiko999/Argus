@@ -6,9 +6,11 @@
 
 pub mod actions;
 pub mod app_windows;
+pub mod artwork;
 #[cfg(windows)]
 pub(crate) mod bounded_worker;
 pub mod collector;
+pub mod command_line;
 pub mod connections;
 #[cfg(windows)]
 mod cpu;
@@ -41,6 +43,7 @@ mod nt;
 pub mod os_message;
 #[cfg(windows)]
 mod package;
+pub mod packed;
 #[cfg(windows)]
 mod paths;
 #[cfg(windows)]
